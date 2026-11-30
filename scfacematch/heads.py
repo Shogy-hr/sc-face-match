@@ -105,7 +105,7 @@ def find_dna_meshes(a: list[GlbMesh], b: list[GlbMesh]) -> list[str]:
 # Helper meshes that are never drawn: hair/beard follow the DNA but cover the
 # face, "pcg_ball" meshes are procedural placement helpers, and the eye
 # detail / occlusion shells are transparent in game but opaque here.
-ALWAYS_SKIP = re.compile(r"pcg_ball|teeth|tongue|eyedetail|occlusion|shadow|tear|"
+ALWAYS_SKIP = re.compile(r"pcg_ball|teeth|tongue|eyedetail|occlusion|shadow|tear|brow|"
                          r"hair|beard|stubble|scalp|helmet", re.I)
 
 
@@ -148,14 +148,40 @@ def head_parts(meshes: list[GlbMesh], dna_names: list[str], exclude: str):
 
 def frame_of(dna_v: np.ndarray, cam: Camera):
     """Centre/radius framing the face part of the head mesh."""
-    up = np.asarray(cam.up, float)
+    from .render import basis
+    right, up, _ = basis(cam)
     h = dna_v @ up
     top, bottom = h.max(), h.min()
-    # The head mesh usually includes the neck: keep the top ~55%.
-    face = dna_v[h > top - (top - bottom) * 0.55] if (top - bottom) > 0 else dna_v
+    # The head mesh includes the neck: start from the top ~75%, then apply
+    # the correction measured on the first head (see fit_frame).
+    face = dna_v[h > top - (top - bottom) * 0.75] if (top - bottom) > 0 else dna_v
     center = (face.min(0) + face.max(0)) / 2
-    radius = np.linalg.norm(face - center, axis=1).max() * 0.85
-    return center, radius
+    radius = np.linalg.norm(face - center, axis=1).max() * 0.8
+    dx, dy, scale = cam.frame
+    center = center + right * dx * radius - up * dy * radius
+    return center, radius * scale
+
+
+def fit_frame(parts, dna_v, cam: Camera, lm: Landmarker, size=640, log=print) -> Camera:
+    """Move/zoom so forehead-to-chin fills ~62% of the frame, centred."""
+    from dataclasses import replace
+    for _ in range(3):
+        center, radius = frame_of(dna_v, cam)
+        img = render(parts, cam, 0, size=size, center=center, radius=radius)
+        try:
+            pts = lm.detect(img)
+        except NoFaceFound:
+            break
+        x0, y0 = pts[:, :2].min(0)
+        x1, y1 = pts[:, :2].max(0)
+        dx, dy, scale = cam.frame
+        k = 1.15 / (size / 2) * scale   # image px -> units of the base radius
+        dx += ((x0 + x1) / 2 - size / 2) * k
+        dy += ((y0 + y1) / 2 - size / 2) * k
+        scale *= float(np.clip((y1 - y0) / (0.62 * size), 0.6, 1.6))
+        cam = replace(cam, frame=(float(dx), float(dy), float(scale)))
+    log(f"Kadar: pomak ({cam.frame[0]:+.2f}, {cam.frame[1]:+.2f}), zoom {cam.frame[2]:.2f}")
+    return cam
 
 
 def landmarks_for(parts, dna_v, cam, lm: Landmarker, size=640, debug_dir=None, tag=""):
@@ -299,6 +325,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
             log("Dijelovi koje crtam: " + ", ".join(f"{p.name}[{p.kind}]" for p in parts))
             cam = detect_orientation(parts, dv, lm)
             log(f"Orijentacija: gore={cam.up.tolist()} naprijed={cam.forward.tolist()}")
+            cam = fit_frame(parts, dv, cam, lm, log=log)
             try:
                 corr = landmark_correspondence(parts, dv, cam, lm)
             except RuntimeError as e:
@@ -388,7 +415,7 @@ def build_library(template_path: Path, log=print, progress=None, force=False,
     out = library_path(template)
     meta = {
         "gender_hash": gid, "template": str(template_path), "dna_meshes": dna_names,
-        "up": cam.up.tolist(), "forward": cam.forward.tolist(),
+        "up": cam.up.tolist(), "forward": cam.forward.tolist(), "frame": list(cam.frame),
         "part_count": template.dna.part_count, "built": time.strftime("%Y-%m-%d %H:%M"),
         "exclude": cfg["exclude_mesh_regex"],
     }
@@ -437,6 +464,7 @@ def render_chf_preview(chf_path: Path, lib: Library, yaws=(0.0, 30.0)) -> list[n
     glb = to_glb(chf_path, chf_path.with_suffix(".preview.glb"))
     meshes = load_glb(glb)
     parts, dv = head_parts(meshes, lib.meta["dna_meshes"], lib.meta.get("exclude", ""))
-    cam = Camera(np.array(lib.meta["up"], float), np.array(lib.meta["forward"], float))
+    cam = Camera(np.array(lib.meta["up"], float), np.array(lib.meta["forward"], float),
+                 tuple(lib.meta.get("frame", (0.0, 0.0, 1.0))))
     c, r = frame_of(dv, cam)
     return [render(parts, cam, y, size=480, center=c, radius=r) for y in yaws]

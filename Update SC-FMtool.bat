@@ -16,9 +16,9 @@ echo === Azuriram SC Face Match s GitHuba ===
 echo.
 powershell -NoProfile -Command "try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('127.0.0.1',7860);$c.Close();exit 1}catch{exit 0}"
 if errorlevel 1 (
-  echo Alat je upaljen. Zatvori karticu u pregledniku, pricekaj ~1 min
-  echo i pokreni azuriranje ponovno. Ili nastavi bilo kojom tipkom.
-  pause
+  echo Alat je upaljen - gasim ga da se ucita nova verzija...
+  for /f "tokens=5" %%P in ('netstat -ano ^| findstr ":7860 " ^| findstr LISTENING') do taskkill /PID %%P /F >nul 2>&1
+  timeout /t 2 >nul
 )
 echo Preuzimam najnoviju verziju...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol='Tls12'; Invoke-WebRequest 'https://github.com/%REPO%/archive/refs/heads/main.zip' -OutFile '%ZIP%' -UseBasicParsing; if(Test-Path '%TMPD%'){Remove-Item '%TMPD%' -Recurse -Force}; Expand-Archive '%ZIP%' '%TMPD%' -Force"

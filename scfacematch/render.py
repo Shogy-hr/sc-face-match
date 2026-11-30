@@ -30,6 +30,9 @@ class Part:
 class Camera:
     up: np.ndarray = field(default_factory=lambda: np.array([0.0, 1.0, 0.0]))
     forward: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))  # face looks along this
+    # framing correction found on the first head: (dx, dy, scale), dx/dy in
+    # units of the head radius along screen right/down
+    frame: tuple = (0.0, 0.0, 1.0)
 
 
 def basis(cam: Camera):
@@ -87,14 +90,18 @@ def _triangles(parts, view: View):
         facing = (n * centroid).sum(1)
         n = n * np.where(facing > 0, -1.0, 1.0)[:, None]
         shade = 0.28 + 0.72 * np.clip(n @ light, 0, 1)
-        if p.colors is not None:
+        if p.colors is not None and p.kind != "eye":
             base = p.colors.astype(np.float64).copy()
         else:
             base = np.tile({"eye": EYE_WHITE, "dark": IRIS}.get(p.kind, SKIN), (len(tri), 1))
-        if p.kind == "eye" and p.colors is None:
+        if p.kind == "eye":
+            # Paint the iris/pupil on the most forward-facing part of the eyeball
+            # (eye textures are often missing or not plain albedo).
             dirs = centroid - c.mean(0)
             dirs /= np.linalg.norm(dirs, axis=1, keepdims=True) + 1e-12
-            base[dirs @ view.face_dir > 0.86] = IRIS
+            fwd = dirs @ view.face_dir
+            cut = max(0.80, float(np.quantile(fwd, 0.93)))
+            base[fwd >= cut] = IRIS
         col = np.clip(base * shade[:, None], 0, 255)
         proj = view.project(c)[p.faces]
         out.append((pi, proj, centroid[:, 2], col))

@@ -115,6 +115,5 @@ def test_head_parts_with_star_citizen_mesh_names(world):
     drawn = {p.name.split("|")[1]: p.kind for p in parts}
     assert drawn == {"protos_human_male_face_t1_pu_head": "skin",
                      "protos_human_male_face_t1_pu_eyes": "eye",
-                     "protos_human_male_face_t1_pu_eyes_1": "eye",
-                     "m_brows_003": "dark"}, drawn
+                     "protos_human_male_face_t1_pu_eyes_1": "eye"}, drawn
     assert dv is head.vertices
