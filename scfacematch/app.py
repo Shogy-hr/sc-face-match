@@ -41,28 +41,29 @@ def _resolve_template(choice, upload):
 
 
 def _status_md():
+    from .config import active_channel, find_data_p4k, game_root
     exe = starbreaker.find_exe()
     dirs = custom_characters_dirs()
     temps = find_templates()
-    libs = sorted(LIBRARY_DIR.glob("heads_*.npz"))
-    from .config import find_data_p4k
-    p4k = find_data_p4k()
+    ch = active_channel()
+    libs = sorted(LIBRARY_DIR.glob(f"heads_{ch}_*.npz"))
+    root, p4k = game_root(), find_data_p4k()
     lines = [
-        f"- **Igra (Data.p4k):** {'✅ ' + str(p4k) if p4k else '❌ nije pronađena - upiši putanju u Postavkama'}",
+        f"- **Igra:** {'✅ ' + str(root) + ' → **' + ch + '**' if root else '❌ nije pronađena - odaberi mapu igre ispod'}",
+        f"- **Data.p4k:** {'✅ ' + str(p4k) if p4k else '❌ nije pronađen za ' + ch}",
         f"- **StarBreaker:** {'✅ ' + str(exe) if exe else '❌ nije pronađen - klikni *Preuzmi StarBreaker*'}",
-        f"- **Star Citizen likovi:** {'✅ ' + str(dirs[0]) if dirs else '⚠️ mapa CustomCharacters nije pronađena (možeš učitati .chf ručno)'}",
+        f"- **Likovi:** {'✅ ' + str(dirs[0]) if dirs else '⚠️ mapa CustomCharacters nije pronađena (možeš učitati .chf ručno)'}",
         f"- **Izvezeni likovi (predlošci):** {len(temps)}",
     ]
     for lp in libs:
         try:
             lib = Library.load(lp)
-            lines.append(f"- **Knjižnica glava:** ✅ {len(lib.head_ids)} glava, "
-                         f"izgrađena {lib.meta.get('built', '?')} "
-                         f"(kvaliteta kalibracije {lib.meta.get('calib_quality', 0):.2f})")
+            lines.append(f"- **Knjižnica glava ({ch}):** ✅ {len(lib.head_ids)} glava, "
+                         f"izgrađena {lib.meta.get('built', '?')}")
         except Exception:
-            lines.append(f"- **Knjižnica glava:** ⚠️ {lp.name} je oštećena, izgradi ponovno")
+            lines.append(f"- **Knjižnica glava ({ch}):** ⚠️ {lp.name} je oštećena, izgradi ponovno")
     if not libs:
-        lines.append("- **Knjižnica glava:** ❌ još nije izgrađena")
+        lines.append(f"- **Knjižnica glava ({ch}):** ❌ još nije izgrađena")
     return "\n".join(lines)
 
 
@@ -74,6 +75,43 @@ def do_download():
     except Exception as e:
         raise gr.Error(str(e))
     return _status_md()
+
+
+def _root_choices():
+    from .config import game_root, sc_roots
+    roots = [str(r) for r in sc_roots()]
+    cur = game_root()
+    if cur and str(cur) not in roots:
+        roots.insert(0, str(cur))
+    return roots
+
+
+def do_root_changed(root):
+    from .config import channels, normalize_root
+    have = channels(normalize_root(root))
+    if not have:
+        return gr.update(choices=[], value=None)
+    cur = load_config().get("channel")
+    return gr.update(choices=have, value=cur if cur in have else have[0])
+
+
+def do_save_game(root, channel):
+    from .config import normalize_root
+    r = normalize_root(root)
+    if root and r is None:
+        raise gr.Error("U toj mapi nema Star Citizena (tražim LIVE\\Data.p4k ili PTU\\Data.p4k). "
+                       "Odaberi mapu ...\\Roberts Space Industries\\StarCitizen.")
+    cfg = load_config()
+    cfg["sc_root"] = str(r) if r else ""
+    cfg["channel"] = channel or "LIVE"
+    # explicit game choice replaces old manual paths
+    cfg["data_p4k"] = ""
+    cfg["custom_characters_dir"] = ""
+    save_config(cfg)
+    gr.Info(f"Koristim {cfg['channel']} iz {r or 'automatski pronađene mape'}.")
+    t = _template_choices()
+    return (_status_md(), gr.update(choices=t, value=t[0] if t else None),
+            gr.update(choices=t, value=t[0] if t else None))
 
 
 def do_save_settings(p4k, cc_dir, sb_exe):
@@ -183,10 +221,22 @@ def build_ui():
             with gr.Row():
                 dl = gr.Button("Preuzmi StarBreaker")
                 refresh = gr.Button("Osvježi status")
-            with gr.Accordion("Postavke (obično ne treba dirati)", open=False):
-                p4k = gr.Textbox(cfg["data_p4k"], label="Data.p4k (prazno = automatski)")
+            gr.Markdown("### Igra")
+            from .config import active_channel, channels, game_root
+            _root = game_root()
+            _chs = channels(_root)
+            with gr.Row():
+                root_dd = gr.Dropdown(_root_choices(), value=str(_root) if _root else None,
+                                      allow_custom_value=True, scale=4,
+                                      label="Mapa igre (...\\Roberts Space Industries\\StarCitizen) - "
+                                            "odaberi ili zalijepi putanju")
+                chan_dd = gr.Dropdown(_chs, value=active_channel() if _chs else None,
+                                      label="Verzija", scale=1)
+            save_game = gr.Button("Koristi ovu igru")
+            with gr.Accordion("Napredne postavke (obično ne treba dirati)", open=False):
+                p4k = gr.Textbox(cfg["data_p4k"], label="Data.p4k (prazno = iz mape igre)")
                 ccd = gr.Textbox(cfg["custom_characters_dir"],
-                                 label="Mapa CustomCharacters (prazno = automatski)")
+                                 label="Mapa CustomCharacters (prazno = iz mape igre)")
                 sbe = gr.Textbox(cfg["starbreaker_exe"], label="starbreaker.exe (prazno = automatski)")
                 save = gr.Button("Spremi postavke")
             gr.Markdown(
@@ -242,6 +292,8 @@ def build_ui():
         heartbeat.tick(_heartbeat, None, None, show_progress="hidden", queue=False)
 
         dl.click(do_download, outputs=status)
+        root_dd.change(do_root_changed, root_dd, chan_dd)
+        save_game.click(do_save_game, [root_dd, chan_dd], [status, tmpl_build, tmpl])
         refresh.click(lambda: (_status_md(), gr.update(choices=_template_choices()),
                                gr.update(choices=_template_choices())),
                       outputs=[status, tmpl_build, tmpl])

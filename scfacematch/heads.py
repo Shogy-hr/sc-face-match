@@ -246,7 +246,9 @@ def pure_head_chf(template: ChfFile, head_id: int) -> bytes:
 
 
 def library_path(template: ChfFile) -> Path:
-    return LIBRARY_DIR / f"heads_{template.dna.gender_hash:08x}.npz"
+    """One library per game version (LIVE/PTU may have different heads) and gender."""
+    from .config import active_channel
+    return LIBRARY_DIR / f"heads_{active_channel()}_{template.dna.gender_hash:08x}.npz"
 
 
 def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
@@ -285,7 +287,8 @@ def build_library(template_path: Path, log=print, progress=None, force=False,
     cfg = load_config()
     template = ChfFile.load(template_path)
     gid = f"{template.dna.gender_hash:08x}"
-    work = LIBRARY_DIR / "work" / gid
+    from .config import active_channel
+    work = LIBRARY_DIR / "work" / active_channel() / gid
     work.mkdir(parents=True, exist_ok=True)
     debug_dir = LIBRARY_DIR / "debug" if debug else None
     if debug_dir:
