@@ -166,6 +166,8 @@ input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
 input[type=text], select { background: var(--void); border: 1px solid var(--seam); border-radius: var(--r-sm);
   padding: 9px 12px; width: 100%; }
 input[type=range] { width: 100%; accent-color: var(--scan); }
+.blendfig { width: 100%; max-width: 440px; justify-self: center; }
+.blendfig text { fill: var(--dim); font: 600 13px Saira, sans-serif; text-anchor: middle; }
 .range-ends { display: flex; justify-content: space-between; font-size: .86rem; color: var(--dim); }
 label.check { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 input[type=checkbox] { accent-color: var(--scan); width: 18px; height: 18px; }
@@ -374,13 +376,30 @@ td:first-child { color: var(--dim); width: 38%; }
             <div class="field">
               <details><summary>Napredno</summary>
                 <div style="display:grid;gap:10px;margin-top:12px">
-                  <label for="smooth">Smije li svaki dio lica imati svoje glave?</label>
-                  <span class="help">Igra slaže lice od 12 dijelova (nos, usta, oči, čeljust…), svaki iz najviše 4 glave.
-                    Lijevo: svaki dio bira glave koje mu najbolje pašu, za najveću sličnost s fotografijom.
-                    Desno: svi dijelovi uzimaju slične glave, pa lice ostaje skladno kao jedna osoba, ali manje točno.
-                    Pomakni udesno samo ako lik izgleda "sastavljen" od različitih ljudi.</span>
+                  <label for="smooth">Smiju li dijelovi lica biti od različitih glava?</label>
+                  <span class="help">Igra slaže lice od 12 dijelova (čelo, oči, nos, usta, čeljust…). Svaki dio je mješavina najviše 4 glave iz igre, to se ne mijenja.
+                    Klizač određuje koliko se dijelovi smiju razlikovati jedan od drugog.</span>
+                  <svg class="blendfig" viewBox="0 0 440 250" role="img" aria-label="Primjer: četiri glave iz igre i lice složeno od njih">
+                    <g id="bf-heads"></g>
+                    <g id="bf-lines" fill="none" stroke-width="2.5" stroke-linecap="round"></g>
+                    <g transform="translate(220 178)">
+                      <clipPath id="bf-clip"><path d="M-52-62C-52-84-30-96 0-96S52-84 52-62L50 6C46 40 24 62 0 62S-46 40-50 6Z"/></clipPath>
+                      <g clip-path="url(#bf-clip)">
+                        <rect id="bf-crown" x="-60" y="-100" width="120" height="48"/>
+                        <rect id="bf-eyes" x="-60" y="-52" width="120" height="26"/>
+                        <rect id="bf-cheeks" x="-60" y="-26" width="120" height="44"/>
+                        <path id="bf-nose" d="M-14-30H14L20 10H-20Z"/>
+                        <rect id="bf-jaw" x="-60" y="18" width="120" height="50"/>
+                      </g>
+                      <path d="M-52-62C-52-84-30-96 0-96S52-84 52-62L50 6C46 40 24 62 0 62S-46 40-50 6Z" fill="none" stroke="#9fb3c4" stroke-width="1.5"/>
+                      <ellipse cx="-22" cy="-39" rx="10" ry="5" fill="#13202e"/><ellipse cx="22" cy="-39" rx="10" ry="5" fill="#13202e"/>
+                      <path d="M0-26v26h-7" fill="none" stroke="#13202e" stroke-width="3" stroke-linecap="round"/>
+                      <path d="M-20 30q20 9 40 0" fill="none" stroke="#13202e" stroke-width="3" stroke-linecap="round"/>
+                    </g>
+                  </svg>
+                  <p class="help" id="bf-caption" aria-live="polite"></p>
                   <input type="range" id="smooth" min="0" max="30" value="4">
-                  <div class="range-ends"><span>Svaki dio svoje glave</span><span>Cijelo lice od istih glava</span></div>
+                  <div class="range-ends"><span>Svaki dio svoje glave (veća sličnost)</span><span>Sve iste glave (veći sklad)</span></div>
                   <label class="check"><input type="checkbox" id="sym"> Simetrično lice</label>
                   <label class="check"><input type="checkbox" id="swap"> Zamijeni lijevu i desnu stranu (ako lik izgleda zrcaljeno)</label>
                   <label class="check"><input type="checkbox" id="prev" checked> Napravi pregled lika (nekoliko sekundi)</label>
@@ -643,6 +662,42 @@ function prepareAdjust() {
     $("#eye-help").textContent = "Boju očiju nisam uspio izmjeriti. Odaberi je ručno.";
   }
 }
+/* slider illustration: 4 game heads -> one face, regions coloured by source head */
+const BF = { A: "#7fa8d8", B: "#e0a571", C: "#86c39c", D: "#b493d4" };
+const BF_PARTS = { crown: "A", eyes: "B", nose: "C", cheeks: "A", jaw: "D" };
+const BF_NAMES = { crown: "čelo", eyes: "oči", nose: "nos", cheeks: "obrazi", jaw: "čeljust" };
+(function buildBlendFig() {
+  const heads = $("#bf-heads"), lines = $("#bf-lines");
+  Object.entries(BF).forEach(([k, c], i) => {
+    const x = 55 + i * 110;
+    heads.insertAdjacentHTML("beforeend", `<g transform="translate(${x} 34)">
+      <path d="M-22-26C-22-34-12-38 0-38S22-34 22-26L21 4C19 18 10 26 0 26S-19 18-21 4Z" fill="${c}" stroke="#9fb3c4" stroke-width="1"/>
+      <ellipse cx="-8" cy="-12" rx="4" ry="2.2" fill="#13202e"/><ellipse cx="8" cy="-12" rx="4" ry="2.2" fill="#13202e"/>
+      <path d="M0-8v11h-3M-7 13q7 3 14 0" fill="none" stroke="#13202e" stroke-width="1.6"/>
+      <text y="44">Glava ${k}</text></g>`);
+    lines.insertAdjacentHTML("beforeend", `<path id="bf-l-${k}" stroke="${c}" d="M${x} 86C${x} 100 ${220 + (i - 1.5) * 26} 92 ${220 + (i - 1.5) * 26} 104"/>`);
+  });
+})();
+function mixHex(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return "#" + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+function drawBlendFig() {
+  const t = Math.min(1, +$("#smooth").value / 30 * 1.4);
+  const common = mixHex(BF.A, BF.B, 0.45);          // the whole-face blend: mostly A and B
+  for (const [part, head] of Object.entries(BF_PARTS))
+    $("#bf-" + part).setAttribute("fill", mixHex(BF[head], common, t));
+  $("#bf-l-C").style.opacity = $("#bf-l-D").style.opacity = String(1 - 0.85 * t);
+  $("#bf-caption").textContent = t < 0.25
+    ? "Svaki dio lica uzima glave koje mu najbolje pašu: ovdje nos od glave C, oči od B, čeljust od D, čelo i obrazi od A. Najveća sličnost s fotografijom."
+    : t > 0.8
+    ? "Svi dijelovi lica uzimaju iste glave (ovdje A i B). Lice je skladno kao jedna osoba, ali dijelovi manje pogađaju fotografiju."
+    : "Dijelovi lica smiju se razlikovati, ali ih alat povlači prema istim glavama.";
+}
+$("#smooth").addEventListener("input", drawBlendFig);
+drawBlendFig();
+
 $$("#beard button").forEach(b => b.onclick = () => { S.beard = b.dataset.v === "1"; $$("#beard button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
 
 $("#generate").onclick = async () => {
