@@ -535,7 +535,7 @@ async function refresh() {
     const lib = L[sx], n = st.templates.filter(t => t.gender === sx).length;
     $(`[data-note="${sx}"]`).textContent =
       !n ? (sx === "M" ? "Prvo u igri napravi i izvezi muškog lika." : "Prvo u igri napravi i izvezi ženskog lika.")
-      : lib.ready ? (lib.angles ? "Spremno." : "Spremno. Glave se mogu pripremiti ponovno za bolji rezultat.")
+      : lib.ready ? (lib.angles ? "Spremno." : "Spremno. Kod prvog lika alat će nadograditi glave (par minuta).")
       : "Prvi put: alat će pripremiti glave iz igre (oko 10 minuta).";
   }
 }
@@ -636,9 +636,9 @@ $("#generate").onclick = async () => {
     const j = await poll(job, j => {
       $("#work-log").textContent = j.log.join("\n"); $("#work-log").scrollTop = 1e9;
       const p = j.progress || {};
-      if (p.stage === "library") {
-        $("#work-title").textContent = "Pripremam glave iz igre";
-        $("#work-text").textContent = `Samo prvi put za ovaj spol. Glava ${p.done} od oko ${p.total}.`;
+      if (p.stage === "library" || p.stage === "upgrade") {
+        $("#work-title").textContent = p.stage === "upgrade" ? "Nadograđujem pripremljene glave" : "Pripremam glave iz igre";
+        $("#work-text").textContent = (p.stage === "upgrade" ? "Samo jednom, nakon ažuriranja alata." : "Samo prvi put za ovaj spol.") + ` Glava ${p.done} od oko ${p.total}.`;
         $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%";
       } else if (p.stage === "preview") {
         $("#work-title").textContent = "Slažem lik kao u igri"; $("#work-text").textContent = "Još nekoliko sekundi.";

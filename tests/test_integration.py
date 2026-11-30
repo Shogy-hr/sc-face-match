@@ -165,3 +165,39 @@ def test_web_api_flow(world, monkeypatch, tmp_path):
     assert (game_chars / res["file"]).exists()
     assert c.get(f"/api/characters/{res['file']}/download").status_code == 200
     assert c.get("/").status_code == 200
+
+
+def test_web_generate_upgrades_old_library(world, monkeypatch, tmp_path):
+    """A library built before per-angle views is rebuilt automatically."""
+    import io, time
+    from fastapi.testclient import TestClient
+    from PIL import Image
+    import scfacematch.web as web
+    lp = H.library_path(ChfFile.load(world["template"]))
+    d = dict(np.load(lp, allow_pickle=False))
+    d.pop("views"); d.pop("view_yaws")
+    np.savez_compressed(lp, **d)
+    assert H.Library.load(lp).views is None
+    monkeypatch.setattr(web, "LIBRARY_DIR", H.LIBRARY_DIR)
+    monkeypatch.setattr(web, "OUTPUT_DIR", pipeline.OUTPUT_DIR)
+    monkeypatch.setattr(web, "find_templates", lambda: [world["template"]])
+    monkeypatch.setattr(web, "custom_characters_dirs", lambda: [tmp_path])
+    monkeypatch.setattr(web, "library_file", lambda g: lp)
+    monkeypatch.setattr(starbreaker, "find_exe", lambda: "starbreaker.exe")
+    c = TestClient(web.app)
+    meshes = glb_like(world["pool"][2], world["f"])
+    parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
+    buf = io.BytesIO()
+    Image.fromarray(render(parts, Camera(), 0, size=600)).save(buf, "PNG")
+    a = c.post("/api/analyze?gender=M", files={"front": ("f.png", buf.getvalue(), "image/png")}).json()
+    r = c.post("/api/generate", json={"session": a["session"], "template": str(world["template"]),
+                                      "preview": False}).json()
+    for _ in range(600):
+        j = c.get(f"/api/jobs/{r['job']}").json()
+        if j["state"] != "running":
+            break
+        time.sleep(0.2)
+    assert j["state"] == "done", j["log"][-5:]
+    assert any("nadograđujem" in line for line in j["log"])
+    assert j["result"]["score"] is not None
+    assert H.Library.load(lp).views is not None

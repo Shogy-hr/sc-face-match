@@ -328,12 +328,22 @@ def _generate_job(job, log, req: GenerateReq):
     if gender is None:
         raise RuntimeError("Ne mogu pročitati odabrani lik.")
     lp = library_file(gender)
-    if not lp.exists():
-        log("Prvi put za ovaj spol: gradim knjižnicu glava iz igre (nekoliko minuta) ...")
-        job["progress"] = {"done": 0, "total": 61, "stage": "library"}
+    outdated = False
+    if lp.exists():
+        try:
+            outdated = Library.load(lp).views is None
+        except Exception:
+            outdated = True
+    if not lp.exists() or outdated:
+        if outdated:
+            log("Glave su pripremljene starijom verzijom - nadograđujem ih (jednom, par minuta) ...")
+        else:
+            log("Prvi put za ovaj spol: pripremam glave iz igre (nekoliko minuta) ...")
+        stage = "upgrade" if outdated else "library"
+        job["progress"] = {"done": 0, "total": 61, "stage": stage}
 
         def prog(h):
-            job["progress"] = {"done": h + 1, "total": max(61, h + 1), "stage": "library"}
+            job["progress"] = {"done": h + 1, "total": max(61, h + 1), "stage": stage}
         if not starbreaker.find_exe():
             starbreaker.download_latest(log=log)
         lp = build_library(Path(req.template), log=log, progress=prog)
