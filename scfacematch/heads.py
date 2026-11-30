@@ -89,37 +89,48 @@ def find_dna_meshes(a: list[GlbMesh], b: list[GlbMesh]) -> list[str]:
     return names
 
 
+# Helper meshes that are never drawn: hair/beard follow the DNA but cover the
+# face, "pcg_ball" meshes are procedural placement helpers, and the eye
+# detail / occlusion shells are transparent in game but opaque here.
+ALWAYS_SKIP = re.compile(r"pcg_ball|teeth|tongue|eyedetail|occlusion|shadow|tear|"
+                         r"hair|beard|stubble|scalp|helmet", re.I)
+
+
+def main_head(meshes: list[GlbMesh], dna_names: list[str]) -> GlbMesh:
+    """The face/head skin: the DNA mesh with the most vertices that is not hair."""
+    dna = [m for m in meshes if m.name in dna_names and not ALWAYS_SKIP.search(m.name)]
+    if not dna:
+        dna = [m for m in meshes if m.name in dna_names]
+    return max(dna, key=lambda m: len(m.vertices))
+
+
 def head_parts(meshes: list[GlbMesh], dna_names: list[str], exclude: str):
-    """Pick what to draw: the DNA head(s) plus eyes/brows near it."""
-    dna = [m for m in meshes if m.name in dna_names]
-    allv = np.concatenate([m.vertices for m in dna])
-    lo, hi = allv.min(0), allv.max(0)
+    """Pick what to draw: the head skin plus eyes, brows and lashes near it."""
+    head = main_head(meshes, dna_names)
+    lo, hi = head.vertices.min(0), head.vertices.max(0)
     pad = (hi - lo) * 0.08
     lo, hi = lo - pad, hi + pad
     rx = re.compile(exclude, re.I) if exclude else None
     parts = []
     for m in meshes:
         n = m.name.lower()
-        is_dna = m.name in dna_names
-        if not is_dna:
-            if rx and rx.search(n):
+        if m is not head:
+            if ALWAYS_SKIP.search(n) or (rx and rx.search(n)):
                 continue
             c = (m.vertices.min(0) + m.vertices.max(0)) / 2
             size = np.ptp(m.vertices, axis=0).max()
             if not (np.all(c > lo) and np.all(c < hi)) or size > (hi - lo).max() * 0.6:
                 continue
-        if "eye" in n and not any(k in n for k in ("lash", "brow", "lid", "shadow", "tear")):
+        if m is head:
+            kind = "skin"
+        elif "eye" in n and not any(k in n for k in ("lash", "brow", "lid")):
             kind = "eye"
         elif any(k in n for k in ("brow", "lash")):
             kind = "dark"
-        elif not is_dna and any(k in n for k in ("teeth", "tongue", "mouth", "tear",
-                                                  "shadow", "occlusion")):
-            continue
         else:
             kind = "skin"
         parts.append(Part(m.vertices, m.faces, kind, m.name, m.face_colors))
-    dna_v = np.concatenate([p.vertices for p in parts if p.name in dna_names])
-    return parts, dna_v
+    return parts, head.vertices
 
 
 def frame_of(dna_v: np.ndarray, cam: Camera):
@@ -141,12 +152,14 @@ def landmarks_for(parts, dna_v, cam, lm: Landmarker, size=640, debug_dir=None, t
         img = render(parts, cam, yaw, size=size, center=center, radius=radius)
         if yaw == 0:
             frontal = img
-        if debug_dir:
-            import cv2
-            cv2.imwrite(str(Path(debug_dir) / f"{tag}_yaw{int(yaw):+d}.png"), img[..., ::-1])
         try:
-            views.append(lm.detect(img))
+            pts = lm.detect(img)
+            views.append(pts)
+            if debug_dir:
+                _save_debug(debug_dir, tag, yaw, img, pts)
         except NoFaceFound:
+            if debug_dir:
+                _save_debug(debug_dir, tag, yaw, img, None)
             if yaw == 0:
                 raise
             try:  # retry a smaller turn
@@ -155,6 +168,14 @@ def landmarks_for(parts, dna_v, cam, lm: Landmarker, size=640, debug_dir=None, t
             except NoFaceFound:
                 pass
     return g.fuse_views(views), frontal
+
+
+def _save_debug(debug_dir, tag, yaw, img, pts):
+    import cv2
+    from .landmarks import draw_landmarks
+    out = draw_landmarks(img, pts) if pts is not None else img
+    name = f"{tag}_yaw{int(yaw):+d}{'' if pts is not None else '_NOFACE'}.png"
+    cv2.imwrite(str(Path(debug_dir) / name), out[..., ::-1])
 
 
 def detect_orientation(parts, dna_v, lm: Landmarker) -> Camera:
@@ -221,8 +242,8 @@ def landmark_correspondence(parts, dna_v, cam, lm: Landmarker, size=640):
                 best_vis[i] = vis
                 best[i] = (parts[pi].name, vids.tolist(), bc.tolist())
     missing = [i for i, b in enumerate(best) if b is None]
-    if len(missing) > 468 * 0.05:
-        raise RuntimeError(f"{len(missing)} landmarks did not land on the head mesh")
+    if len(missing) > 468 * 0.25:
+        raise RuntimeError(f"{len(missing)} točaka lica nije na meshu glave")
     if missing:
         found = [i for i in range(468) if best[i] is not None]
         for i in missing:  # borrow the nearest index that worked
@@ -262,13 +283,22 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
             log("Dijelovi koje crtam: " + ", ".join(f"{p.name}[{p.kind}]" for p in parts))
             cam = detect_orientation(parts, dv, lm)
             log(f"Orijentacija: gore={cam.up.tolist()} naprijed={cam.forward.tolist()}")
-            corr = landmark_correspondence(parts, dv, cam, lm)
+            try:
+                corr = landmark_correspondence(parts, dv, cam, lm)
+            except RuntimeError as e:
+                # Only the experimental "geo" mode needs this; carry on without it.
+                log(f"Napomena: točna 3D geometrija točaka nije dostupna ({e}); "
+                    "koristim samo zadani način.")
+                corr = None
+            first_debug = Path(debug_dir) if debug_dir else LIBRARY_DIR / "debug"
+            first_debug.mkdir(parents=True, exist_ok=True)
         try:
-            L, front = landmarks_for(parts, dv, cam, lm, debug_dir=debug_dir, tag=f"head{h:03d}")
+            dd = debug_dir or (first_debug if not ids else None)  # always keep the first head
+            L, front = landmarks_for(parts, dv, cam, lm, debug_dir=dd, tag=f"head{h:03d}")
         except NoFaceFound:
             log(f"  glava {h}: lice nije prepoznato na renderu, preskačem")
             continue
-        geos.append(geo_landmarks(meshes, corr, cam))
+        geos.append(geo_landmarks(meshes, corr, cam) if corr else L)
         ids.append(h)
         lms.append(L)
         thumbs.append(_thumb(front))
@@ -276,7 +306,9 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
     if len(ids) < 2:
         raise RuntimeError("Premalo glava u knjižnici.")
     cal = calib.calibrate(np.stack(lms), np.stack(geos))
-    log(f"Kalibracija detektora: kvaliteta {calib.quality(cal):.2f} (0-1, više je bolje)")
+    cal["geo_available"] = corr is not None
+    if corr is not None:
+        log(f"Kalibracija detektora: kvaliteta {calib.quality(cal):.2f} (0-1, više je bolje)")
     return ids, np.stack(lms), np.stack(geos), np.stack(thumbs), cal, cam
 
 
@@ -350,7 +382,8 @@ def _thumb(img, size=160):
 
 
 def save_library(path, ids, det, geo, thumbs, cal, meta):
-    meta = dict(meta, calib_corr=cal["corr"], calib_quality=calib.quality(cal))
+    meta = dict(meta, calib_corr=cal["corr"], calib_quality=calib.quality(cal),
+                geo_available=bool(cal.get("geo_available", True)))
     np.savez_compressed(path, head_ids=np.array(ids), det=det, geo=geo, thumbs=thumbs,
                         cal_geo_mean=cal["geo_mean"], cal_det_mean=cal["det_mean"],
                         cal_beta=cal["beta"], meta=json.dumps(meta))

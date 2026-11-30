@@ -155,7 +155,7 @@ def surface_points(parts: list[Part], cam: Camera, yaw_deg: float, pixels: np.nd
         bx, by = x * ss, y * ss
         xi, yi = int(np.floor(bx)), int(np.floor(by))
         k = 0
-        for r in (0, 1, 2, 3, 5):
+        for r in (0, 1, 2, 3, 5, 8, 12):
             win = idmap[max(0, yi - r):yi + r + 1, max(0, xi - r):xi + r + 1]
             nz = win[win > 0]
             if nz.size:

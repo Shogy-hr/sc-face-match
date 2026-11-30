@@ -69,6 +69,9 @@ def match(images, template_path: Path, lib: Library, name: str = "",
     if lib.meta.get("gender_hash") != f"{template.dna.gender_hash:08x}":
         raise ValueError("Predložak i knjižnica glava nisu istog spola/modela. "
                          "Izgradi knjižnicu s ovim predloškom.")
+    if mode == "geo" and not lib.meta.get("geo_available", True):
+        warnings.append("Knjižnica nema točnu geometriju - koristim zadani način (det).")
+        mode = "det"
     if mode == "geo":
         # experimental: correct the landmarker's average-face bias using the
         # library's seen-vs-true landmarks, then fit true mesh geometry

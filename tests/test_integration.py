@@ -89,3 +89,30 @@ def test_app_functions(world, monkeypatch):
     assert file_path.endswith(".chf")
     ui = app.build_ui()
     assert ui is not None
+
+
+def test_head_parts_with_star_citizen_mesh_names(world):
+    """Mesh list seen in a real 4.10 export: hair/helpers must not be drawn."""
+    from scfacematch.heads import GlbMesh, head_parts
+    base = glb_like(world["pool"][0], world["f"])
+    head, eye_l, eye_r = base
+    big = GlbMesh("m_hair_48|m_hair_48", head.vertices * 1.1, head.faces)  # bigger than head
+    names = {
+        "protos_human_male_face_t1_pu_head|protos_human_male_face_t1_pu_head": head,
+        "protos_human_male_face_t1_pu_eyes_965d69|protos_human_male_face_t1_pu_eyes": eye_l,
+        "protos_human_male_face_t1_pu_eyes_0fe313|protos_human_male_face_t1_pu_eyes_1": eye_r,
+        "protos_human_male_face_t1_pu_eyedetails_f037ee|x_eyedetails": eye_l,
+        "m_pcg_ball_mouth|m_pcg_ball_mouth": eye_l,
+        "m_universal_scalp|m_universal_scalp": head,
+        "protos_human_male_face_t1_pu_teeth|teeth": eye_r,
+        "m_brows_003_e4eb06|m_brows_003": eye_l,
+    }
+    meshes = [GlbMesh(n, m.vertices, m.faces) for n, m in names.items()] + [big]
+    dna = [m.name for m in meshes if "eye" not in m.name and "brows" not in m.name]
+    parts, dv = head_parts(meshes, dna, "")
+    drawn = {p.name.split("|")[1]: p.kind for p in parts}
+    assert drawn == {"protos_human_male_face_t1_pu_head": "skin",
+                     "protos_human_male_face_t1_pu_eyes": "eye",
+                     "protos_human_male_face_t1_pu_eyes_1": "eye",
+                     "m_brows_003": "dark"}, drawn
+    assert dv is head.vertices
