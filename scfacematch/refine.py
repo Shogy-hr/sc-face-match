@@ -21,8 +21,16 @@ MAX_HEADS = 4
 
 
 class Evaluator:
-    def __init__(self, model, lib, photos2d, yaws, lm: Landmarker, beard=False, size=560):
+    def __init__(self, model, lib, photos2d, yaws, lm: Landmarker, beard=False, size=560,
+                 profile=None, profile_weight=2.0):
         self.m, self.lm, self.size = model, lm, size
+        # side outline of each candidate vs the profile photo (same framing as library)
+        pf = lib.meta.get("profile_frame")
+        self.profile = profile if (profile is not None and profile.photo is not None and pf) else None
+        if self.profile is not None:
+            self.pframe = (np.array(pf[:3]), pf[3])
+            self.pose0 = self.profile.pose
+        self.pw = profile_weight
         self.cam = Camera(np.array(lib.meta["up"], float), np.array(lib.meta["forward"], float),
                           tuple(lib.meta.get("frame", (0, 0, 1))))
         self.targets = [norm2d(p) for p in photos2d]
@@ -45,6 +53,14 @@ class Evaluator:
         self.count += 1
         return out
 
+    def profile_error(self, weights) -> float:
+        from .profile import head_curve
+        v = self.m.predict(weights)
+        curve = head_curve(self.m.parts(v), self.cam, *self.pframe)
+        self.profile.pose = self.pose0
+        self.profile.realign(curve)
+        return self.profile.error(curve)
+
     def error(self, weights, per_region=False):
         lms = self.landmarks(weights)
         if any(x is None for x in lms):
@@ -53,6 +69,10 @@ class Evaluator:
         w = self.lw[:, None]
         tot = float(np.mean([np.sqrt((w * (a - x) ** 2).sum() / self.lw.sum())
                              for a, x in zip(al, lms)]))
+        if self.profile is not None:
+            pe = self.profile_error(weights)
+            if np.isfinite(pe):
+                tot += self.pw * pe
         if not per_region:
             return tot
         reg = {p: float(np.mean([_rms(a[idx], x[idx]) for a, x in zip(al, lms)]))

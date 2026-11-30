@@ -363,9 +363,9 @@ td:first-child { color: var(--dim); width: 38%; }
               <label class="check"><input type="checkbox" id="eye-keep"> Ne mijenjaj boju očiju lika</label>
             </div>
             <div class="field">
-              <label for="smooth">Kako složiti lice</label>
-              <input type="range" id="smooth" min="0" max="30" value="4">
-              <div class="range-ends"><span>Preciznije</span><span>Prirodnije</span></div>
+              <span class="lbl">Fino podešavanje</span>
+              <span class="help">Alat isprobava stotinjak varijanti lica, svaku složi kao 3D glavu i usporedi s tvojim slikama i profilom, pa zadrži najsličniju. Traje 3-5 minuta (prvi put za spol još par minuta).</span>
+              <label class="check"><input type="checkbox" id="refine" checked> Uključi (preporučeno za najveću sličnost)</label>
             </div>
             <div class="field">
               <label for="cname">Ime lika</label>
@@ -374,10 +374,16 @@ td:first-child { color: var(--dim); width: 38%; }
             <div class="field">
               <details><summary>Napredno</summary>
                 <div style="display:grid;gap:10px;margin-top:12px">
+                  <label for="smooth">Smije li svaki dio lica imati svoje glave?</label>
+                  <span class="help">Igra slaže lice od 12 dijelova (nos, usta, oči, čeljust…), svaki iz najviše 4 glave.
+                    Lijevo: svaki dio bira glave koje mu najbolje pašu, za najveću sličnost s fotografijom.
+                    Desno: svi dijelovi uzimaju slične glave, pa lice ostaje skladno kao jedna osoba, ali manje točno.
+                    Pomakni udesno samo ako lik izgleda "sastavljen" od različitih ljudi.</span>
+                  <input type="range" id="smooth" min="0" max="30" value="4">
+                  <div class="range-ends"><span>Svaki dio svoje glave</span><span>Cijelo lice od istih glava</span></div>
                   <label class="check"><input type="checkbox" id="sym"> Simetrično lice</label>
                   <label class="check"><input type="checkbox" id="swap"> Zamijeni lijevu i desnu stranu (ako lik izgleda zrcaljeno)</label>
                   <label class="check"><input type="checkbox" id="prev" checked> Napravi pregled lika (nekoliko sekundi)</label>
-                  <label class="check"><input type="checkbox" id="refine"> Fino podešavanje (eksperimentalno, 3-5 minuta; prvi put još par minuta)</label>
                 </div>
               </details>
             </div>

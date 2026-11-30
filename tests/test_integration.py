@@ -249,6 +249,16 @@ def test_blend_model_and_refine(world, monkeypatch):
     ev = Evaluator(m2, lib, photos, yaws, lm)
     best, e0, e1 = refine(ev, start, candidates_for(lib, photos, yaws, start), max_evals=40)
     assert e1 < e0
+    # with a profile photo the side outline of each candidate is compared too
+    from scfacematch.profile import ProfileTerm
+    lib2 = H.Library.load(H.library_path(ChfFile.load(world["template"])))
+    assert lib2.meta.get("profile_frame")
+    term = ProfileTerm(lib2.profiles, lib2.head_ids)
+    assert term.read(render(parts, Camera(), 90, size=700))["found"]
+    evp = Evaluator(m2, lib2, photos, yaws, lm, profile=term)
+    assert evp.profile is not None
+    e_lm, e_all = ev.error(best), evp.error(best)
+    assert np.isfinite(e_all) and e_all > e_lm
 
 
 def test_profile_outline(world):

@@ -384,6 +384,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
         log(f"Kalibracija detektora: kvaliteta {calib.quality(cal):.2f} (0-1, više je bolje)")
     cal["views"] = np.stack(grids)
     cal["profiles"] = np.stack(profiles)
+    cal["profile_frame"] = [*map(float, pframe[0]), float(pframe[1])]
     return ids, np.stack(lms), np.stack(geos), np.stack(thumbs), cal, cam
 
 
@@ -443,6 +444,7 @@ def build_library(template_path: Path, log=print, progress=None, force=False,
     meta = {
         "gender_hash": gid, "template": str(template_path), "dna_meshes": dna_names,
         "up": cam.up.tolist(), "forward": cam.forward.tolist(), "frame": list(cam.frame),
+        "profile_frame": cal.get("profile_frame"),
         "part_count": template.dna.part_count, "built": time.strftime("%Y-%m-%d %H:%M"),
         "exclude": cfg["exclude_mesh_regex"],
     }

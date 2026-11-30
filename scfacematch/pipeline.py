@@ -99,7 +99,7 @@ def match(images, template_path: Path, lib: Library, name: str = "",
                               symmetric=symmetric, beard=beard, profile=prof)
         if blend_model is not None and refine_evals > 0:
             _refine(res, blend_model, lib, [x[:, :2] for x in lms], yaws, beard, symmetric,
-                    refine_evals, progress, log, warnings)
+                    refine_evals, progress, log, warnings, profile=prof)
         _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
         return _finish(res, template, name, overlays, yaws, warnings)
     if mode == "geo" and not lib.meta.get("geo_available", True):
@@ -140,7 +140,7 @@ def _profile_term(lib, image, beard, warnings):
 
 
 def _refine(res, model, lib, photos2d, yaws, beard, symmetric, max_evals, progress, log,
-            warnings):
+            warnings, profile=None):
     """Analysis-by-synthesis fine-tuning; replaces weights and scores if it helps."""
     from .refine import Evaluator, candidates_for, refine
     if model.blend_check > 0.4:
@@ -151,7 +151,7 @@ def _refine(res, model, lib, photos2d, yaws, beard, symmetric, max_evals, progre
     if any(h not in known for w in res.parts.values() for h in w):
         warnings.append("Model miješanja ne odgovara knjižnici - pripremi glave ponovno.")
         return
-    ev = Evaluator(model, lib, photos2d, yaws, landmarker(), beard=beard)
+    ev = Evaluator(model, lib, photos2d, yaws, landmarker(), beard=beard, profile=profile)
     cands = candidates_for(lib, photos2d, yaws, res.parts)
     best, e0, e1 = refine(ev, res.parts, cands, max_evals=max_evals, symmetric=symmetric,
                           progress=progress, log=log)
