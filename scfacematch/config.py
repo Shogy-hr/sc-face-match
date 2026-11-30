@@ -59,11 +59,32 @@ def custom_characters_dirs() -> list[Path]:
     if cfg.get("data_p4k"):
         roots.insert(0, str(Path(cfg["data_p4k"]).parent.parent))
     out = []
+    channels = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
     for root in roots:
-        for channel in ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX"):
+        for channel in channels:
             p = Path(root) / channel / "user" / "client" / "0" / "CustomCharacters"
             if p.exists() and p not in out:
                 out.append(p)
+    if out:
+        return out
+    # Fallback: any folder holding .chf files under the game's user folders
+    # or the usual Windows user locations (the path has moved between patches).
+    home = Path.home()
+    search = [Path(r) / c / "user" for r in roots for c in channels]
+    search += [home / "Documents", home / "OneDrive" / "Documents", home / "Saved Games",
+               home / "AppData" / "Local" / "Star Citizen", home / "AppData" / "Roaming" / "Star Citizen"]
+    for base in search:
+        if not base.exists():
+            continue
+        try:
+            for chf in base.rglob("*.chf"):
+                d = chf.parent
+                if d not in out and "sc-face-match" not in str(d).lower():
+                    out.append(d)
+                if len(out) >= 5:
+                    return out
+        except OSError:
+            continue
     return out
 
 
