@@ -41,8 +41,10 @@ MIRROR_PAIRS = [("EyebrowLeft", "EyebrowRight"), ("EyeLeft", "EyeRight"),
                 ("EarLeft", "EarRight"), ("CheekLeft", "CheekRight")]
 
 # Rigid, expression-independent points used for pose alignment.
+# (No chin points: a beard or an open mouth moves the visible chin, which
+# would change the face's measured size and skew every other proportion.)
 STABLE = [6, 168, 197, 195, 5, 4, 1, 33, 133, 263, 362, 10, 151, 9, 234, 454,
-          127, 356, 152, 175, 98, 327]
+          127, 356, 98, 327]
 
 
 def regions(swap_lr: bool = False) -> dict[str, list[int]]:
@@ -141,8 +143,10 @@ def landmark_weights(beard: bool = False) -> np.ndarray:
     """
     w = np.ones(468)
     if beard:
-        w[REGIONS["CheekLeft"]] = 0.6
-        w[REGIONS["CheekRight"]] = 0.6
+        # the beard outline sits outside the real jaw and lower cheeks: it makes
+        # a face look wider and heavier than the skull underneath
+        w[REGIONS["CheekLeft"]] = 0.4
+        w[REGIONS["CheekRight"]] = 0.4
         w[REGIONS["Mouth"]] = 0.7
-        w[REGIONS["Jaw"]] = 0.25
+        w[REGIONS["Jaw"]] = 0.08
     return w

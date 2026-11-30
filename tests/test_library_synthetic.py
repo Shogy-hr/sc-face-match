@@ -102,3 +102,28 @@ def test_views_mode_off_grid_angles(lib):
         # heads and the newer MediaPipe model tracks them loosely; real-head
         # accuracy is measured on the user's machine with `selftest`.
         assert sum(t == hid for t in tops) >= 3
+
+
+def test_beard_changes_jaw_not_eyes(lib):
+    """'Has a beard' must actually change the jaw solution (it used to cancel out)."""
+    from scfacematch.heads import landmarks_for, head_parts, frame_of
+    from scfacematch.views import AngleBank, fit_views
+    from scfacematch.render import render
+    grid = (-30.0, -15.0, 0.0, 15.0, 30.0)
+    views = []
+    for i in lib["ids"]:
+        parts, dv = head_parts(glb_like(lib["heads"][i], lib["f"]), lib["dna"], "")
+        views.append(landmarks_for(parts, dv, lib["cam"], lib["lm"], grid=grid)[2])
+    bank = AngleBank(np.stack(views), np.array(grid))
+    truth = {p: {2: 1.0} for p in lib["masks"]}
+    truth["Jaw"] = {9: 1.0}
+    v = blend(lib["heads"], lib["masks"], truth)
+    parts, dv = head_parts(glb_like(v, lib["f"]), lib["dna"], "")
+    c, r = frame_of(dv, lib["cam"])
+    photos = [lib["lm"].detect(render(parts, lib["cam"], y, center=c, radius=r * 1.2))[:, :2]
+              for y in (-20, 0, 20)]
+    no, _ = fit_views(photos, bank, lib["ids"], PARTS, regularization=0.3)
+    yes, _ = fit_views(photos, bank, lib["ids"], PARTS, regularization=0.3, beard=True)
+    diff = lambda p: sum(abs(no.parts[p].get(h, 0) - yes.parts[p].get(h, 0)) for h in lib["ids"])
+    assert diff("Jaw") > 0.05
+    assert diff("Jaw") > diff("EyeLeft")

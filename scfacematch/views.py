@@ -148,11 +148,15 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
             if not idx:
                 weights[p] = w_global
                 continue
-            a = np.vstack([h[:, idx, :].reshape(k, -1).T * rows(idx)[:, None] for h in heads])
+            raw = np.vstack([h[:, idx, :].reshape(k, -1).T for h in heads])
+            a = raw * np.tile(rows(idx), len(heads))[:, None]
             b = np.concatenate([al[idx].reshape(-1) * rows(idx) for al in aligned])
             a, b = with_profile(a, b, (p,))
-            spread = ((a - a.mean(1, keepdims=True)) ** 2).sum() / k
-            weights[p] = _simplex_ls(a, b, w_global, regularization * spread)
+            # The pull towards the whole-face blend is sized from the UNweighted
+            # data, so a low-trust region (jaw under a beard) really does lean
+            # on the rest of the face instead of keeping its own answer.
+            spread = ((raw - raw.mean(1, keepdims=True)) ** 2).sum() / k
+            weights[p] = _simplex_ls(a, b, w_global, regularization * spread + 1e-12)
         if symmetric:
             for l, r in g.MIRROR_PAIRS:
                 if l in weights and r in weights:
