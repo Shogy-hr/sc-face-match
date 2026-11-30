@@ -45,7 +45,10 @@ def _status_md():
     dirs = custom_characters_dirs()
     temps = find_templates()
     libs = sorted(LIBRARY_DIR.glob("heads_*.npz"))
+    from .config import find_data_p4k
+    p4k = find_data_p4k()
     lines = [
+        f"- **Igra (Data.p4k):** {'✅ ' + str(p4k) if p4k else '❌ nije pronađena - upiši putanju u Postavkama'}",
         f"- **StarBreaker:** {'✅ ' + str(exe) if exe else '❌ nije pronađen - klikni *Preuzmi StarBreaker*'}",
         f"- **Star Citizen likovi:** {'✅ ' + str(dirs[0]) if dirs else '⚠️ mapa CustomCharacters nije pronađena (možeš učitati .chf ručno)'}",
         f"- **Izvezeni likovi (predlošci):** {len(temps)}",

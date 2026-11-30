@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from .config import ROOT, load_config
+from .config import ROOT, find_data_p4k, load_config
 
 TOOLS = ROOT / "tools" / "starbreaker"
 RELEASES = "https://api.github.com/repos/diogotr7/StarBreaker/releases/latest"
@@ -168,9 +168,9 @@ def to_glb(chf: Path, out: Path, exe: Path | None = None, timeout: int = 600) ->
     if exe is None:
         raise StarBreakerError("StarBreaker nije pronađen. Pokreni instalaciju ili ga postavi u config.json")
     cmd = [str(exe), "chf", "to-glb", str(chf), str(out)]
-    p4k = load_config().get("data_p4k")
+    p4k = find_data_p4k()
     if p4k:
-        cmd += ["--p4k", p4k]
+        cmd += ["--p4k", str(p4k)]
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
                        creationflags=flags)

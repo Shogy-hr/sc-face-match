@@ -49,17 +49,68 @@ def save_config(cfg: dict):
     CONFIG.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+CHANNELS = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
+
+
+def sc_roots() -> list[Path]:
+    """Every StarCitizen install folder we can find (custom library folders too)."""
+    found: list[Path] = []
+
+    def add(p):
+        p = Path(p)
+        if p.is_dir() and any((p / c).is_dir() for c in CHANNELS) and p not in found:
+            found.append(p)
+
+    cfg = load_config()
+    if cfg.get("data_p4k"):
+        add(Path(cfg["data_p4k"]).parent.parent)
+    for r in SC_ROOTS:
+        add(r)
+    if os.name == "nt":
+        import string
+        for letter in string.ascii_uppercase:
+            drive = Path(f"{letter}:\\")
+            if not drive.exists():
+                continue
+            add(drive / "Roberts Space Industries" / "StarCitizen")
+            add(drive / "StarCitizen")
+            try:  # one level down, e.g. C:\Igre\Roberts Space Industries\StarCitizen
+                for sub in drive.iterdir():
+                    if sub.is_dir() and not sub.name.startswith(("$", "Windows")):
+                        add(sub / "Roberts Space Industries" / "StarCitizen")
+                        add(sub / "StarCitizen")
+            except OSError:
+                pass
+    return found
+
+
+def find_data_p4k() -> Path | None:
+    """The configured Data.p4k, else the most recently updated LIVE one."""
+    cfg = load_config()
+    if cfg.get("data_p4k") and Path(cfg["data_p4k"]).is_file():
+        return Path(cfg["data_p4k"])
+    cands = []
+    for root in sc_roots():
+        for i, ch in enumerate(CHANNELS):
+            p = root / ch / "Data.p4k"
+            if p.is_file():
+                # LIVE first, then newest
+                cands.append((i == 0, p.stat().st_mtime, p))
+    if not cands:
+        return None
+    return max(cands, key=lambda c: (c[0], c[1]))[2]
+
+
 def custom_characters_dirs() -> list[Path]:
     """All existing CustomCharacters folders (LIVE first, then PTU/EPTU...)."""
     cfg = load_config()
     if cfg.get("custom_characters_dir"):
         p = Path(cfg["custom_characters_dir"])
         return [p] if p.exists() else []
-    roots = list(SC_ROOTS)
-    if cfg.get("data_p4k"):
-        roots.insert(0, str(Path(cfg["data_p4k"]).parent.parent))
+    p4k = find_data_p4k()
+    roots = ([str(p4k.parent.parent)] if p4k else []) + [str(r) for r in sc_roots()]
     out = []
-    channels = ("LIVE", "PTU", "EPTU", "TECH-PREVIEW", "HOTFIX")
+    channels = CHANNELS
     for root in roots:
         for channel in channels:
             p = Path(root) / channel / "user" / "client" / "0" / "CustomCharacters"
