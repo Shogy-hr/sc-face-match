@@ -95,6 +95,24 @@ class Dna:
         return {h: w / s for h, w in out.items()} if s else out
 
 
+# Material slots are crc32(lowercase(port) + "_skinitemport") (StarBreaker).
+SLOT_EYES = 0xA047885E
+SLOT_EYEBROW = 0x078AC8BD
+SLOT_BEARD = 0x9B274D93
+SLOT_HAIR = 0x6C836947
+SLOT_HEAD = 0xA98BEB34
+EYE_COLOR = 0x442A34AC          # colour param on the eye material
+
+
+@dataclass
+class ColorParam:
+    slot: int        # material slot hash
+    sub: int         # sub-material index
+    name: int        # param name hash
+    offset: int      # byte offset of the RGBA value in the payload
+    rgba: tuple
+
+
 @dataclass
 class ChfFile:
     flags: bytes
@@ -130,6 +148,29 @@ class ChfFile:
         if len(blends) != 4:
             raise ValueError("need exactly 4 (value, head_id) blends")
         self.dna.parts[part] = [(int(v), int(h)) for v, h in blends]
+
+    # ── material colours (edited in place; size never changes) ─────────────
+    def colors(self) -> list[ColorParam]:
+        try:
+            return _parse_colors(bytes(self.payload))
+        except (struct.error, ChfError):
+            return []
+
+    def get_color(self, slot: int, name: int):
+        for c in self.colors():
+            if c.slot == slot and c.name == name:
+                return c.rgba
+        return None
+
+    def set_color(self, slot: int, name: int, rgb) -> bool:
+        """Set an existing colour parameter. False if the template has none."""
+        done = False
+        for c in self.colors():
+            if c.slot == slot and c.name == name:
+                r, g, b = (int(max(0, min(255, round(v)))) for v in rgb[:3])
+                self.payload[c.offset:c.offset + 4] = bytes([r, g, b, c.rgba[3]])
+                done = True
+        return done
 
     def to_bytes(self) -> bytes:
         _write_dna(self.payload, self.dna)
@@ -172,6 +213,50 @@ def _parse_dna(payload: bytes) -> Dna:
         slots[i // pc] = (value, head)
         parts[names[i % pc]] = slots
     return Dna(gender, variant, pc, bpp, unk, maxh, parts)
+
+
+def _parse_colors(p: bytes) -> list[ColorParam]:
+    """Walk loadout + materials (layout from StarBreaker's chf crate)."""
+    dna_size, = struct.unpack_from("<Q", p, DNA_OFFSET)
+    o = DNA_OFFSET + 8 + dna_size + 8          # + total_itemport_count
+
+    def port(o):
+        child_count, = struct.unpack_from("<I", p, o + 20)
+        o += 28
+        for _ in range(child_count):
+            o = port(o)
+        return o
+
+    o = port(o)
+    if struct.unpack_from("<I", p, o)[0] != 5:
+        raise ChfError("unexpected material marker")
+    o += 4
+    out = []
+    while len(p) - o >= 4 and struct.unpack_from("<I", p, o)[0] != 0:
+        slot, = struct.unpack_from("<I", p, o)
+        o += 4 + 16 + 4 + 16
+        n, = struct.unpack_from("<I", p, o)
+        o += 4
+        if struct.unpack_from("<I", p, o)[0] != 5:
+            raise ChfError("unexpected sub-material marker")
+        o += 4
+        for i in range(n):
+            o += 4
+            tc, = struct.unpack_from("<I", p, o)
+            o += 4 + tc * 21
+            pc, = struct.unpack_from("<Q", p, o)
+            o += 8 + pc * 12
+            cc, = struct.unpack_from("<Q", p, o)
+            o += 8
+            for _ in range(cc):
+                name, = struct.unpack_from("<I", p, o)
+                out.append(ColorParam(slot, i, name, o + 4, tuple(p[o + 4:o + 8])))
+                o += 12
+            if i < n - 1:
+                o += 4
+            elif len(p) - o >= 4 and struct.unpack_from("<I", p, o)[0] == 5:
+                o += 4
+    return out
 
 
 def _write_dna(payload: bytearray, dna: Dna):

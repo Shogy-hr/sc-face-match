@@ -130,3 +130,19 @@ def _asymmetry(v: np.ndarray) -> float:
     nose = v[1]
     return float(sum(abs(np.linalg.norm(v[a] - nose) - np.linalg.norm(v[b] - nose))
                      for a, b in pairs))
+
+
+def landmark_weights(beard: bool = False) -> np.ndarray:
+    """How much to trust each landmark when fitting.
+
+    A beard hides the jawline and chin, so the landmarker partly guesses
+    them: trust those (and the cheeks/mouth a bit) less and let the rest of
+    the face decide.
+    """
+    w = np.ones(468)
+    if beard:
+        w[REGIONS["CheekLeft"]] = 0.6
+        w[REGIONS["CheekRight"]] = 0.6
+        w[REGIONS["Mouth"]] = 0.7
+        w[REGIONS["Jaw"]] = 0.25
+    return w

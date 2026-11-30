@@ -47,6 +47,12 @@ U kartici **1. Postavljanje** pod **Igra** odaberi mapu igre (`...\Roberts Space
 
 Način **views** (zadano) uspoređuje svaku fotografiju s glavama renderiranim pod istim kutom (knjižnica ima 9 kutova od −60° do +60°), samo u 2D. Na pravim SC glavama pogađa kut slike unutar ~3° i točan izvor za 11/12 dijelova lica; stari način *det* 8–11/12.
 
+**Brada:** ako osoba na slikama ima bradu, označi *Da* – alat onda manje vjeruje točkama čeljusti i brade (brada ih skriva) i oblik lica određuje ostatak lica.
+
+**Boja očiju:** alat izmjeri šarenicu na najravnijoj slici i upiše boju u lik (`EyeColor`). Radi ako predložak već ima postavljenu boju očiju. Oblik obrva, stil brade i kose biraš u igri.
+
+**Muško / žensko:** spol određuje predložak (u izborniku piše **M** ili **Ž**). Za svaki spol izgradi zasebnu knjižnicu glava s ćelavim predloškom tog spola.
+
 Ako lice izgleda zrcaljeno, u *Naprednom* uključi **Zamijeni lijevo/desno**. *Glatkoća* drži dijelove lica bliže istim glavama (prirodnije, manje precizno).
 
 ## Naredbeni redak

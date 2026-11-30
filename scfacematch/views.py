@@ -22,8 +22,8 @@ def norm2d(x: np.ndarray) -> np.ndarray:
     return y / np.sqrt((y[STABLE] ** 2).sum(1).mean())
 
 
-def _align(src, dst):
-    return g.apply(g.umeyama(src, dst), src)
+def _align(src, dst, w=None):
+    return g.apply(g.umeyama(src, dst, w), src)
 
 
 def _rms(a, b):
@@ -90,7 +90,8 @@ class AngleBank:
 
 def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
               part_names: list[str], regularization: float = 0.05,
-              swap_lr: bool = False, symmetric: bool = False, iterations: int = 6):
+              swap_lr: bool = False, symmetric: bool = False, iterations: int = 6,
+              beard: bool = False):
     """photos: list of (468, 2) image landmarks. Returns (FitResult, yaws)."""
     yaws = [bank.estimate_yaw(p) for p in photos]
     heads, masks = zip(*(bank.at(y) for y in yaws))
@@ -101,6 +102,11 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
     k = len(ids)
     targets = [norm2d(p) for p in photos]
     regs = g.regions(swap_lr)
+    lw = g.landmark_weights(beard)
+    sq = np.sqrt(lw)
+
+    def rows(idx, d=2):
+        return np.repeat(sq[idx], d)
 
     # single best head over all photos
     errs = [np.mean([_rms(_align(t, h[i]), h[i]) for t, h in zip(targets, heads)])
@@ -113,18 +119,19 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
     def preds():
         return [_predict(h, weights, regs, w_global) for h in heads]
 
-    aligned = [_align(t, h[best]) for t, h in zip(targets, heads)]
+    aligned = [_align(t, h[best], lw) for t, h in zip(targets, heads)]
+    all_idx = np.arange(468)
     for _ in range(iterations):
-        a_all = np.vstack([h.reshape(k, -1).T for h in heads])
-        b_all = np.concatenate([a.reshape(-1) for a in aligned])
+        a_all = np.vstack([h.reshape(k, -1).T * rows(all_idx)[:, None] for h in heads])
+        b_all = np.concatenate([a.reshape(-1) * rows(all_idx) for a in aligned])
         w_global = _simplex_ls(a_all, b_all, None, 0)
         for p in part_names:
             idx = regs.get(p)
             if not idx:
                 weights[p] = w_global
                 continue
-            a = np.vstack([h[:, idx, :].reshape(k, -1).T for h in heads])
-            b = np.concatenate([al[idx].reshape(-1) for al in aligned])
+            a = np.vstack([h[:, idx, :].reshape(k, -1).T * rows(idx)[:, None] for h in heads])
+            b = np.concatenate([al[idx].reshape(-1) * rows(idx) for al in aligned])
             spread = ((a - a.mean(1, keepdims=True)) ** 2).sum() / k
             weights[p] = _simplex_ls(a, b, w_global, regularization * spread)
         if symmetric:
@@ -135,7 +142,7 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
                     w = np.zeros(k)
                     w[top] = avg[top]
                     weights[l] = weights[r] = w / w.sum()
-        aligned = [_align(t, pr) for t, pr in zip(targets, preds())]
+        aligned = [_align(t, pr, lw) for t, pr in zip(targets, preds())]
 
     pr = preds()
     err = float(np.mean([_rms(a, p) for a, p in zip(aligned, pr)]))

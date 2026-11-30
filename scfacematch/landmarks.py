@@ -23,7 +23,13 @@ class NoFaceFound(Exception):
 
 
 class Landmarker:
-    """detect(rgb uint8 HxWx3) -> (468, 3) float array in pixels (x, y, z*W)."""
+    """detect(rgb uint8 HxWx3) -> (468, 3) float array in pixels (x, y, z*W).
+
+    After a detection, `last_iris` holds the 10 iris points (centre + 4 ring
+    points per eye) in pixels, or None if the model does not provide them.
+    """
+
+    last_iris: np.ndarray | None = None
 
     def __init__(self, model_path: str | None = None):
         self._impl = None
@@ -36,7 +42,7 @@ class Landmarker:
                 os.environ.get("SCFM_BACKEND") != "tasks":
             self._legacy = mp.solutions.face_mesh.FaceMesh(
                 static_image_mode=True, max_num_faces=1,
-                refine_landmarks=False, min_detection_confidence=0.3)
+                refine_landmarks=True, min_detection_confidence=0.3)
             self._impl = "legacy"
             return
         from mediapipe.tasks import python as mpt
@@ -65,6 +71,8 @@ class Landmarker:
             pts = res.face_landmarks[0]
         arr = np.array([[p.x * w, p.y * h, p.z * w] for p in pts[:N_POINTS]],
                        dtype=np.float64)
+        self.last_iris = (np.array([[p.x * w, p.y * h] for p in pts[N_POINTS:N_POINTS + 10]])
+                          if len(pts) >= N_POINTS + 10 else None)
         return arr
 
 

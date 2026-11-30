@@ -30,6 +30,8 @@ def main(argv=None):
     m.add_argument("--symmetric", action="store_true")
     m.add_argument("--swap-lr", action="store_true")
     m.add_argument("--mode", choices=["views", "det", "geo"], default="views")
+    m.add_argument("--beard", action="store_true", help="osoba na slikama ima bradu")
+    m.add_argument("--no-eye-color", action="store_true", help="ne prenosi boju očiju")
 
     sub.add_parser("download-starbreaker", help="preuzmi StarBreaker CLI")
 
@@ -56,7 +58,8 @@ def main(argv=None):
             sys.exit("Knjižnica glava ne postoji - prvo pokreni build-library s ovim predloškom.")
         res = match([str(p) for p in args.photos], args.template, Library.load(lib_path),
                     name=args.name, regularization=args.regularization,
-                    symmetric=args.symmetric, swap_lr=args.swap_lr, mode=args.mode)
+                    symmetric=args.symmetric, swap_lr=args.swap_lr, mode=args.mode,
+                    beard=args.beard, eye_color=not args.no_eye_color)
         for w in res.warnings:
             print("UPOZORENJE:", w)
         print(f"Spremljeno: {res.chf_path}")

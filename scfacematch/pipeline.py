@@ -36,7 +36,7 @@ def landmarker() -> Landmarker:
 
 
 def photo_landmarks(images, warnings: list[str]):
-    lms, overlays, used = [], [], []
+    lms, overlays, used, irises, rgbs = [], [], [], [], []
     for i, im in enumerate(images):
         if im is None:
             continue
@@ -47,18 +47,21 @@ def photo_landmarks(images, warnings: list[str]):
             warnings.append(f"Na slici {i + 1} nije pronađeno lice - preskočena.")
             continue
         lms.append(pts)
+        irises.append(landmarker().last_iris)
+        rgbs.append(rgb)
         overlays.append(draw_landmarks(rgb, pts))
         used.append(i)
     if not lms:
         raise NoFaceFound("Ni na jednoj slici nije pronađeno lice.")
-    return lms, overlays, used
+    return lms, overlays, used, irises, rgbs
 
 
 def match(images, template_path: Path, lib: Library, name: str = "",
           regularization: float = 0.05, symmetric: bool = False,
-          swap_lr: bool = False, mode: str = "views") -> MatchResult:
+          swap_lr: bool = False, mode: str = "views", beard: bool = False,
+          eye_color: bool = True) -> MatchResult:
     warnings: list[str] = []
-    lms, overlays, _ = photo_landmarks(images, warnings)
+    lms, overlays, used, irises, rgbs = photo_landmarks(images, warnings)
     fused = g.fuse_views(lms)
     ref = g.normalize(lms[int(np.argmin([g._asymmetry(g.normalize(x)) for x in lms]))])
     yaws = [g.yaw_of(g.normalize(x), ref) for x in lms]
@@ -78,7 +81,8 @@ def match(images, template_path: Path, lib: Library, name: str = "",
         res, yaws = fit_views([x[:, :2] for x in lms], AngleBank(lib.views, lib.view_yaws),
                               lib.head_ids, template.dna.part_names,
                               regularization=regularization, swap_lr=swap_lr,
-                              symmetric=symmetric)
+                              symmetric=symmetric, beard=beard)
+        _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
         return _finish(res, template, name, overlays, yaws, warnings)
     if mode == "geo" and not lib.meta.get("geo_available", True):
         warnings.append("Knjižnica nema točnu geometriju - koristim zadani način (det).")
@@ -93,7 +97,27 @@ def match(images, template_path: Path, lib: Library, name: str = "",
         target, heads = fused, lib.det
     res = fit(target, heads, lib.head_ids, template.dna.part_names,
               regularization=regularization, swap_lr=swap_lr, symmetric=symmetric)
+    _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
     return _finish(res, template, name, overlays, yaws, warnings)
+
+
+def _apply_eye_color(template, lms, irises, rgbs, enabled, res, warnings):
+    """Measure the iris on the most frontal photo and write EyeColor."""
+    from .chf import EYE_COLOR, SLOT_EYES
+    from .colors import iris_color, to_game_eye_color
+    res.eye_photo = res.eye_game = None
+    front = int(np.argmin([g._asymmetry(g.normalize(x)) for x in lms]))
+    photo = iris_color(rgbs[front], irises[front])
+    if photo is None:
+        return
+    res.eye_photo = photo
+    res.eye_game = to_game_eye_color(photo)
+    if not enabled:
+        return
+    if not template.set_color(SLOT_EYES, EYE_COLOR, res.eye_game):
+        warnings.append("Predložak nema postavljenu boju očiju - u igri je odaberi ručno "
+                        "(ili u predlošku promijeni boju očiju, izvezi ga i probaj ponovno).")
+        res.eye_game = None
 
 
 def _finish(res, template, name, overlays, yaws, warnings) -> MatchResult:

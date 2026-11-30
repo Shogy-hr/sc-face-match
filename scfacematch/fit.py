@@ -20,6 +20,8 @@ class FitResult:
     best_single_head: int
     aligned_target: np.ndarray
     predicted: np.ndarray
+    eye_photo: tuple | None = None   # measured iris colour
+    eye_game: tuple | None = None    # colour written to the character
 
     @property
     def improvement(self) -> float:

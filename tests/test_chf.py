@@ -45,3 +45,27 @@ def test_quantize():
     assert [h for _, h in q] == [1, 2, 3, 4]
     q = quantize({8: 1.0})
     assert q[0] == (65535, 8) and all(v == 0 for v, _ in q[1:])
+
+
+def test_colors_absent_in_minimal_file():
+    from scfacematch.chf import SLOT_EYES, EYE_COLOR
+    c = ChfFile.from_bytes(make_chf())
+    assert c.get_color(SLOT_EYES, EYE_COLOR) is None
+    assert c.set_color(SLOT_EYES, EYE_COLOR, (1, 2, 3)) is False
+
+
+def test_iris_color_and_game_mapping():
+    import numpy as np
+    from scfacematch.colors import iris_color, to_game_eye_color
+    img = np.full((100, 200, 3), 230, np.uint8)
+    iris = []
+    for cx in (50, 150):
+        yy, xx = np.mgrid[0:100, 0:200]
+        d = np.hypot(xx - cx, yy - 50)
+        img[d < 10] = (40, 70, 110)     # blue iris
+        img[d < 3] = (5, 5, 5)          # pupil
+        iris += [(cx, 50), (cx + 10, 50), (cx, 40), (cx - 10, 50), (cx, 60)]
+    c = iris_color(img, np.array(iris, float))
+    assert c is not None and c[2] > c[0] + 40          # bluish
+    g = to_game_eye_color(c)
+    assert g[2] > g[0] and max(g) > max(c)              # still blue, brighter

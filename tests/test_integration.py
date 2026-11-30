@@ -85,7 +85,7 @@ def test_app_functions(world, monkeypatch):
     parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
     l, c, r = (render(parts, Camera(), y, size=600) for y in (-25, 0, 25))
     out = app.do_match(l, c, r, None, str(world["template"]), "UI test", 0.05, False, False,
-                       "det", True)
+                       "det", True, "Da", True)
     md, overlays, preview, heads_g, file_path, state = out
     assert "Gotovo" in md and len(overlays) == 3 and len(preview) == 2 and heads_g
     assert file_path.endswith(".chf")

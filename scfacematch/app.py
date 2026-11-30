@@ -24,8 +24,19 @@ PART_HR = {
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
+MALE_HASH = 0xDD6C67F6   # gender hash of the male body in 4.x characters
+
+
+def gender_of(path) -> str:
+    try:
+        return "M" if ChfFile.load(path).dna.gender_hash == MALE_HASH else "Ž"
+    except Exception:
+        return "?"
+
+
 def _template_choices():
-    return [str(p) for p in find_templates()]
+    """(label, path) pairs: 'Ž | lik.chf' so the gender is visible."""
+    return [(f"{gender_of(p)} | {p.name}", str(p)) for p in find_templates()]
 
 
 def _resolve_template(choice, upload):
@@ -58,7 +69,8 @@ def _status_md():
     for lp in libs:
         try:
             lib = Library.load(lp)
-            lines.append(f"- **Knjižnica glava ({ch}):** ✅ {len(lib.head_ids)} glava, "
+            sex = "muške" if lp.stem.endswith(f"{MALE_HASH:08x}") else "ženske"
+            lines.append(f"- **Knjižnica glava ({ch}, {sex}):** ✅ {len(lib.head_ids)} glava, "
                          f"izgrađena {lib.meta.get('built', '?')}"
                          + ("" if lib.views is not None else
                             " - ⚠️ stara verzija, izgradi ponovno za način 'views' (brzo)"))
@@ -66,6 +78,11 @@ def _status_md():
             lines.append(f"- **Knjižnica glava ({ch}):** ⚠️ {lp.name} je oštećena, izgradi ponovno")
     if not libs:
         lines.append(f"- **Knjižnica glava ({ch}):** ❌ još nije izgrađena")
+    have = {("M" if lp.stem.endswith(f"{MALE_HASH:08x}") else "Ž") for lp in libs}
+    for sx, word in (("M", "muške"), ("Ž", "ženske")):
+        if sx not in have and libs:
+            lines.append(f"- Za {word} likove izgradi zasebnu knjižnicu s {word[:-1]}im "
+                         "predloškom.")
     return "\n".join(lines)
 
 
@@ -112,8 +129,8 @@ def do_save_game(root, channel):
     save_config(cfg)
     gr.Info(f"Koristim {cfg['channel']} iz {r or 'automatski pronađene mape'}.")
     t = _template_choices()
-    return (_status_md(), gr.update(choices=t, value=t[0] if t else None),
-            gr.update(choices=t, value=t[0] if t else None))
+    return (_status_md(), gr.update(choices=t, value=t[0][1] if t else None),
+            gr.update(choices=t, value=t[0][1] if t else None))
 
 
 def do_save_settings(p4k, cc_dir, sb_exe):
@@ -155,19 +172,22 @@ def do_build(choice, upload, force, debug):
 
 
 def do_match(left, front, right, choice, upload, name, reg, symmetric, swap_lr, mode,
-             want_preview):
+             want_preview, beard="Ne", eye_color=True):
     from .pipeline import match
     template = _resolve_template(choice, upload)
     lp = library_path(ChfFile.load(template))
     if not lp.exists():
-        raise gr.Error("Za ovaj predložak (spol) još nema knjižnice glava - izgradi je u kartici 1.")
+        sex = "muški" if gender_of(template) == "M" else "ženski"
+        raise gr.Error(f"Predložak je {sex} lik, a za taj spol još nema knjižnice glava. "
+                       f"U kartici 1 odaberi {sex} ćelavi predložak i izgradi knjižnicu.")
     lib = Library.load(lp)
     imgs = [left, front, right]
     if all(i is None for i in imgs):
         raise gr.Error("Učitaj barem jednu fotografiju (najbolje sve tri).")
     try:
         res = match(imgs, template, lib, name=name, regularization=reg,
-                    symmetric=symmetric, swap_lr=swap_lr, mode=mode)
+                    symmetric=symmetric, swap_lr=swap_lr, mode=mode,
+                    beard=(beard == "Da"), eye_color=eye_color)
     except Exception as e:
         raise gr.Error(str(e))
 
@@ -175,6 +195,12 @@ def do_match(left, front, right, choice, upload, name, reg, symmetric, swap_lr, 
           f"Blend je **{res.fit.improvement:.0f}% bliže** tvom licu od najbliže pojedinačne glave "
           f"(glava {res.fit.best_single_head}).",
           "Procijenjeni kutovi slika: " + ", ".join(f"{y:+.0f}°" for y in res.yaws), ""]
+    from .colors import hex_of
+    if res.fit.eye_game:
+        md.append(f"**Boja očiju:** na slici {hex_of(res.fit.eye_photo)} → u liku "
+                  f"{hex_of(res.fit.eye_game)}")
+    elif res.fit.eye_photo:
+        md.append(f"**Boja očiju na slici:** {hex_of(res.fit.eye_photo)} (nije upisana)")
     for w in res.warnings:
         md.append(f"⚠️ {w}")
     md += ["", "| Dio lica | Glave (udio) |", "|---|---|"]
@@ -247,7 +273,7 @@ def build_ui():
                 "1. U igri napravi lik **bez kose i brade** (ćelav), željenog spola, i izvezi ga.\n"
                 "2. Odaberi ga ispod i klikni *Izgradi*. Traje nekoliko minuta i ponavlja se samo "
                 "kad CIG doda nove glave.")
-            tmpl_build = gr.Dropdown(temps, value=temps[0] if temps else None,
+            tmpl_build = gr.Dropdown(temps, value=temps[0][1] if temps else None,
                                      label="Predložak (izvezeni lik)", allow_custom_value=True)
             tmpl_build_up = gr.File(label="...ili učitaj .chf", file_types=[".chf"], type="filepath")
             with gr.Row():
@@ -264,9 +290,12 @@ def build_ui():
                 front = gr.Image(label="Sprijeda", type="numpy")
                 right = gr.Image(label="Desno", type="numpy")
             with gr.Row():
+                beard = gr.Radio(["Ne", "Da"], value="Ne", label="Osoba na slikama ima bradu?")
+                eye_col = gr.Checkbox(value=True, label="Prenesi boju očiju sa slike")
+            with gr.Row():
                 name = gr.Textbox(label="Ime lika", value="Moj lik")
-                tmpl = gr.Dropdown(temps, value=temps[0] if temps else None,
-                                   label="Predložak (kosa, koža, oči se zadržavaju)",
+                tmpl = gr.Dropdown(temps, value=temps[0][1] if temps else None,
+                                   label="Predložak - M/Ž određuje spol (kosa, koža se zadržavaju)",
                                    allow_custom_value=True)
                 tmpl_up = gr.File(label="...ili učitaj .chf", file_types=[".chf"], type="filepath")
             with gr.Accordion("Napredno", open=False):
@@ -303,7 +332,8 @@ def build_ui():
                       outputs=[status, tmpl_build, tmpl])
         save.click(do_save_settings, [p4k, ccd, sbe], [status, tmpl_build])
         build.click(do_build, [tmpl_build, tmpl_build_up, force, debug], [build_log, status])
-        go.click(do_match, [left, front, right, tmpl, tmpl_up, name, reg, sym, swap, mode, want_prev],
+        go.click(do_match, [left, front, right, tmpl, tmpl_up, name, reg, sym, swap, mode, want_prev,
+                            beard, eye_col],
                  [result_md, overlays, preview, heads_g, out_file, out_path])
         install.click(do_install, out_path, install_md)
     return ui
