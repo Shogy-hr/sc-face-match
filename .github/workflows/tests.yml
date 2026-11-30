@@ -16,3 +16,31 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgles2 libgl1
       - run: pip install -r requirements.txt pytest scikit-image
       - run: pytest -q
+
+  updater:
+    runs-on: windows-latest
+    steps:
+      - name: Fake install folder with user data
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "C:\t\SC Caracter Creator\tool\library", "C:\t\SC Caracter Creator\tool\scfacematch" | Out-Null
+          Set-Content "C:\t\SC Caracter Creator\tool\config.json" '{"channel": "PTU"}'
+          Set-Content "C:\t\SC Caracter Creator\tool\library\keep.txt" 'mine'
+          Set-Content "C:\t\SC Caracter Creator\tool\scfacematch\app.py" 'old'
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Run updater
+        shell: cmd
+        run: |
+          copy /y "src\Update SC-FMtool.bat" "C:\t\SC Caracter Creator\tool\" >nul
+          call "C:\t\SC Caracter Creator\tool\Update SC-FMtool.bat" < nul
+      - name: Check result
+        shell: pwsh
+        run: |
+          $d = "C:\t\SC Caracter Creator\tool"
+          if ((Get-Content "$d\config.json") -notmatch 'PTU') { throw "config.json overwritten" }
+          if (-not (Test-Path "$d\library\keep.txt")) { throw "library removed" }
+          if ((Get-Content "$d\scfacematch\app.py" -Raw).Length -lt 100) { throw "code not updated" }
+          if (-not (Test-Path "$d\start.bat")) { throw "start.bat missing" }
+          "updater OK"

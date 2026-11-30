@@ -28,7 +28,7 @@ Alat treba naredbu `starbreaker chf to-glb`, koja postoji u najnovijem StarBreak
 - **B – lokalno:** dvoklik na **`build-starbreaker.bat`** – instalira Rust i C++ alate (~5 GB, 10–30 min) i izgradi StarBreaker na tvom PC-u.
 4. Dvoklik na **`start.bat`** – otvori se sučelje u pregledniku (`http://127.0.0.1:7860`), bez crnog prozora. Alat se sam ugasi ~45 s nakon što zatvoriš zadnju karticu (osim dok gradi knjižnicu). Ako nešto ne radi, `start-debug.bat` ga pokreće s vidljivim prozorom, a zapis je u `logs/app.log`.
 
-Ažuriranje: `update.bat` (ako si koristio `git clone`) ili ponovno preuzmi ZIP.
+**Ažuriranje:** dvoklik na **`Update SC-FMtool.bat`**. Skine najnoviju verziju s GitHuba i zamijeni samo kod; postavke, knjižnica glava, gotovi likovi, StarBreaker i `.venv` ostaju.
 
 ## Korištenje
 
