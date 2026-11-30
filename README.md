@@ -36,7 +36,7 @@ Alat treba naredbu `starbreaker chf to-glb`, koja postoji u najnovijem StarBreak
 U kartici **1. Postavljanje** pod **Igra** odaberi mapu igre (`...\Roberts Space Industries\StarCitizen`, alat ponudi one koje nađe) i verziju (**LIVE**, PTU…), pa klikni **Koristi ovu igru**. Iz toga alat sam nađe `Data.p4k` i tvoje izvezene likove. Svaka verzija ima svoju knjižnicu glava.
 
 ### Jednom po verziji: knjižnica glava
-1. U igri otvori character creator, napravi lik **bez kose i brade** željenog spola i **izvezi ga** (završi u `StarCitizen\LIVE\user\client\0\CustomCharacters`).
+1. U igri otvori character creator, napravi lik željenog spola i **izvezi ga** (kosa ne smeta – alat je sam preskače) (završi u `StarCitizen\LIVE\user\client\0\CustomCharacters`).
 2. U kartici **1. Postavljanje** odaberi taj lik i klikni **Izgradi knjižnicu glava**. Traje nekoliko minuta.
 3. Ponovi nakon patcha koji doda nove glave (označi *Ponovno izvezi sve glave*). Za drugi spol izgradi zasebnu knjižnicu.
 

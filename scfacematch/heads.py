@@ -502,7 +502,28 @@ def render_chf_preview(chf_path: Path, lib: Library, yaws=(0.0, 30.0)) -> list[n
     glb = to_glb(chf_path, chf_path.with_suffix(".preview.glb"))
     meshes = load_glb(glb)
     parts, dv = head_parts(meshes, lib.meta["dna_meshes"], lib.meta.get("exclude", ""))
+    # Also show the template's hair and beard, so a bald template is obvious
+    # before the character goes into the game.
+    from scipy.spatial import cKDTree
+    lo, hi = dv.min(0), dv.max(0)
+    pad = (hi - lo) * 0.25
+    skin = cKDTree(dv)
+    size = float(np.linalg.norm(hi - lo))
+    for m in meshes:
+        n = m.name.lower()
+        if not re.search(r"hair|beard", n) or "scalp" in n:
+            continue
+        c0 = (m.vertices.min(0) + m.vertices.max(0)) / 2
+        if not (np.all(c0 > lo - pad) and np.all(c0 < hi + pad)):
+            continue
+        # Stubble and brow layers are alpha-textured cards lying on the skin;
+        # without textures they would paint the face. Keep real volume only.
+        used = m.vertices[np.unique(m.faces)]      # primitives share vertex buffers
+        d, _ = skin.query(used[:: max(1, len(used) // 2000)])
+        if np.percentile(d, 75) < 0.006 * size:
+            continue
+        parts.append(Part(m.vertices, m.faces, "hair", m.name))
     cam = Camera(np.array(lib.meta["up"], float), np.array(lib.meta["forward"], float),
                  tuple(lib.meta.get("frame", (0.0, 0.0, 1.0))))
     c, r = frame_of(dv, cam)
-    return [render(parts, cam, y, size=480, center=c, radius=r) for y in yaws]
+    return [render(parts, cam, y, size=480, center=c, radius=r * 1.12) for y in yaws]

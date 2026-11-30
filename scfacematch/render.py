@@ -14,6 +14,7 @@ import numpy as np
 SKIN = np.array([196, 150, 128], dtype=np.float64)
 EYE_WHITE = np.array([235, 232, 228], dtype=np.float64)
 IRIS = np.array([60, 45, 35], dtype=np.float64)
+HAIR = np.array([74, 56, 42], dtype=np.float64)
 BG = (70, 74, 80)
 
 
@@ -98,7 +99,8 @@ def _triangles(parts, view: View):
         if p.colors is not None and p.kind != "eye":
             base = p.colors.astype(np.float64).copy()
         else:
-            base = np.tile({"eye": EYE_WHITE, "dark": IRIS}.get(p.kind, SKIN), (len(tri), 1))
+            base = np.tile({"eye": EYE_WHITE, "dark": IRIS, "hair": HAIR}.get(p.kind, SKIN),
+                           (len(tri), 1))
         if p.kind == "eye":
             # Paint the iris/pupil on the most forward-facing part of the eyeball
             # (eye textures are often missing or not plain albedo).
