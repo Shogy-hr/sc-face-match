@@ -110,8 +110,8 @@ def fit(target: np.ndarray, heads: np.ndarray, head_ids: list[int],
 
 def _predict(heads, weights, regs, w_global):
     """Approximate the blended landmark set for given per-part weights."""
-    k, n, _ = heads.shape
-    acc = np.zeros((n, 3))
+    k, n, d = heads.shape
+    acc = np.zeros((n, d))
     cnt = np.zeros(n)
     for p, w in weights.items():
         idx = regs.get(p)

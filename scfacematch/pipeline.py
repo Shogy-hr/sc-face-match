@@ -56,7 +56,7 @@ def photo_landmarks(images, warnings: list[str]):
 
 def match(images, template_path: Path, lib: Library, name: str = "",
           regularization: float = 0.05, symmetric: bool = False,
-          swap_lr: bool = False, mode: str = "det") -> MatchResult:
+          swap_lr: bool = False, mode: str = "views") -> MatchResult:
     warnings: list[str] = []
     lms, overlays, _ = photo_landmarks(images, warnings)
     fused = g.fuse_views(lms)
@@ -69,6 +69,17 @@ def match(images, template_path: Path, lib: Library, name: str = "",
     if lib.meta.get("gender_hash") != f"{template.dna.gender_hash:08x}":
         raise ValueError("Predložak i knjižnica glava nisu istog spola/modela. "
                          "Izgradi knjižnicu s ovim predloškom.")
+    if mode == "views" and lib.views is None:
+        warnings.append("Knjižnica je stara - za bolji rezultat izgradi je ponovno "
+                        "(brzo je, glave su već izvezene). Sad koristim način 'det'.")
+        mode = "det"
+    if mode == "views":
+        from .views import AngleBank, fit_views
+        res, yaws = fit_views([x[:, :2] for x in lms], AngleBank(lib.views, lib.view_yaws),
+                              lib.head_ids, template.dna.part_names,
+                              regularization=regularization, swap_lr=swap_lr,
+                              symmetric=symmetric)
+        return _finish(res, template, name, overlays, yaws, warnings)
     if mode == "geo" and not lib.meta.get("geo_available", True):
         warnings.append("Knjižnica nema točnu geometriju - koristim zadani način (det).")
         mode = "det"
@@ -82,9 +93,12 @@ def match(images, template_path: Path, lib: Library, name: str = "",
         target, heads = fused, lib.det
     res = fit(target, heads, lib.head_ids, template.dna.part_names,
               regularization=regularization, swap_lr=swap_lr, symmetric=symmetric)
+    return _finish(res, template, name, overlays, yaws, warnings)
+
+
+def _finish(res, template, name, overlays, yaws, warnings) -> MatchResult:
     for part, w in res.parts.items():
         template.set_part(part, quantize(w))
-
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     safe = "".join(c for c in name if c.isalnum() or c in "-_ ").strip() or "face_match"
     out = OUTPUT_DIR / f"{safe}_{time.strftime('%Y%m%d_%H%M%S')}.chf"

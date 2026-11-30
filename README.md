@@ -45,6 +45,8 @@ U kartici **1. Postavljanje** pod **Igra** odaberi mapu igre (`...\Roberts Space
 2. U kartici **2. Napravi lik** učitaj ih, odaberi predložak (tvoj lik s kosom/kožom koju želiš zadržati) i klikni **Napravi lik**.
 3. Pogledaj pregled, pa **Kopiraj u Star Citizen** i učitaj lik u character creatoru.
 
+Način **views** (zadano) uspoređuje svaku fotografiju s glavama renderiranim pod istim kutom (knjižnica ima 9 kutova od −60° do +60°), samo u 2D. Na pravim SC glavama pogađa kut slike unutar ~3° i točan izvor za 11/12 dijelova lica; stari način *det* 8–11/12.
+
 Ako lice izgleda zrcaljeno, u *Naprednom* uključi **Zamijeni lijevo/desno**. *Glatkoća* drži dijelove lica bliže istim glavama (prirodnije, manje precizno).
 
 ## Naredbeni redak

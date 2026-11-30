@@ -76,3 +76,28 @@ def test_blend(lib):
     assert r.improvement > 15
     for w in r.parts.values():
         assert len(w) <= 4 and abs(sum(w.values()) - 1) < 1e-6
+
+
+def test_views_mode_off_grid_angles(lib):
+    """Per-angle 2D matching: photos at angles between the grid steps."""
+    from scfacematch.heads import landmarks_for, head_parts, YAW_GRID
+    from scfacematch.views import AngleBank, fit_views
+    from scfacematch.render import render
+    from scfacematch.heads import frame_of
+    grids = []
+    for i in lib["ids"]:
+        parts, dv = head_parts(glb_like(lib["heads"][i], lib["f"]), lib["dna"], "")
+        grids.append(landmarks_for(parts, dv, lib["cam"], lib["lm"], grid=(-30.0, -15.0, 0.0, 15.0, 30.0))[2])
+    bank = AngleBank(np.stack(grids), np.array([-30.0, -15.0, 0.0, 15.0, 30.0]))
+    for hid in (4, 10):
+        parts, dv = head_parts(glb_like(lib["heads"][hid], lib["f"]), lib["dna"], "")
+        c, r = frame_of(dv, lib["cam"])
+        photos = [lib["lm"].detect(render(parts, lib["cam"], y, center=c, radius=r * 1.2))[:, :2]
+                  for y in (-22, 3, 19)]
+        res, yaws = fit_views(photos, bank, lib["ids"], PARTS)
+        assert res.best_single_head == hid
+        assert abs(yaws[0] + 22) <= 10 and abs(yaws[1] - 3) <= 10 and abs(yaws[2] - 19) <= 10, yaws
+        tops = [max(w, key=w.get) for w in res.parts.values()]
+        # Synthetic masks have no back of the head, which blurs angle estimates;
+        # on real SC heads this recovers 11/12 parts (see README).
+        assert sum(t == hid for t in tops) >= 0.6 * len(tops)

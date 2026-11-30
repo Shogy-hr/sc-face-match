@@ -59,7 +59,9 @@ def _status_md():
         try:
             lib = Library.load(lp)
             lines.append(f"- **Knjižnica glava ({ch}):** ✅ {len(lib.head_ids)} glava, "
-                         f"izgrađena {lib.meta.get('built', '?')}")
+                         f"izgrađena {lib.meta.get('built', '?')}"
+                         + ("" if lib.views is not None else
+                            " - ⚠️ stara verzija, izgradi ponovno za način 'views' (brzo)"))
         except Exception:
             lines.append(f"- **Knjižnica glava ({ch}):** ⚠️ {lp.name} je oštećena, izgradi ponovno")
     if not libs:
@@ -171,7 +173,8 @@ def do_match(left, front, right, choice, upload, name, reg, symmetric, swap_lr, 
 
     md = [f"### Gotovo: `{res.chf_path.name}`",
           f"Blend je **{res.fit.improvement:.0f}% bliže** tvom licu od najbliže pojedinačne glave "
-          f"(glava {res.fit.best_single_head}).", ""]
+          f"(glava {res.fit.best_single_head}).",
+          "Procijenjeni kutovi slika: " + ", ".join(f"{y:+.0f}°" for y in res.yaws), ""]
     for w in res.warnings:
         md.append(f"⚠️ {w}")
     md += ["", "| Dio lica | Glave (udio) |", "|---|---|"]
@@ -272,8 +275,9 @@ def build_ui():
                 sym = gr.Checkbox(label="Simetrično lice")
                 swap = gr.Checkbox(value=cfg["swap_left_right"],
                                    label="Zamijeni lijevo/desno (ako rezultat izgleda zrcaljeno)")
-                mode = gr.Radio(["det", "geo"], value="det",
-                                label="Način (det = preporučeno, geo = eksperimentalno)")
+                mode = gr.Radio(["views", "det", "geo"], value="views",
+                                label="Način (views = po kutovima, preporučeno; det = stari; "
+                                      "geo = eksperimentalno)")
                 want_prev = gr.Checkbox(value=True, label="Napravi pregled rezultata (StarBreaker)")
             go = gr.Button("Napravi lik", variant="primary")
             result_md = gr.Markdown()

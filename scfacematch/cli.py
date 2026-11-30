@@ -29,7 +29,7 @@ def main(argv=None):
     m.add_argument("--regularization", type=float, default=0.05)
     m.add_argument("--symmetric", action="store_true")
     m.add_argument("--swap-lr", action="store_true")
-    m.add_argument("--mode", choices=["det", "geo"], default="det")
+    m.add_argument("--mode", choices=["views", "det", "geo"], default="views")
 
     sub.add_parser("download-starbreaker", help="preuzmi StarBreaker CLI")
 

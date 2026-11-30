@@ -65,9 +65,10 @@ def umeyama(src: np.ndarray, dst: np.ndarray, w: np.ndarray | None = None,
     xs, xd = src - mu_s, dst - mu_d
     cov = (w[:, None] * xd).T @ xs
     u, d, vt = np.linalg.svd(cov)
-    s_fix = np.eye(3)
+    dim = src.shape[1]
+    s_fix = np.eye(dim)
     if np.linalg.det(u) * np.linalg.det(vt) < 0:
-        s_fix[2, 2] = -1
+        s_fix[-1, -1] = -1
     r = u @ s_fix @ vt
     var_s = (w * (xs ** 2).sum(1)).sum()
     s = (d * np.diag(s_fix)).sum() / var_s if scale else 1.0

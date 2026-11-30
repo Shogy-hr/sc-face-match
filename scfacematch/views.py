@@ -1,0 +1,144 @@
+"""Per-angle 2D matching ("analysis by angle").
+
+Each photo is compared with every library head rendered from the same angle,
+using only image-plane (x, y) landmarks - the part a face landmarker measures
+reliably. No 3D fusion and no depth estimate are involved, so a 60° profile
+is compared with heads at 60°, not squeezed into a frontal view.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from . import geometry as g
+from .fit import FitResult, _predict, _simplex_ls
+
+STABLE = g.STABLE
+
+
+def norm2d(x: np.ndarray) -> np.ndarray:
+    """Centre on stable points and scale to unit RMS radius (2D)."""
+    c = x[STABLE].mean(0)
+    y = x - c
+    return y / np.sqrt((y[STABLE] ** 2).sum(1).mean())
+
+
+def _align(src, dst):
+    return g.apply(g.umeyama(src, dst), src)
+
+
+def _rms(a, b):
+    return float(np.sqrt(((a - b) ** 2).sum(1).mean()))
+
+
+class AngleBank:
+    """Library head landmarks at any yaw, interpolated between grid angles."""
+
+    def __init__(self, views: np.ndarray, yaws: np.ndarray):
+        k, y = views.shape[:2]
+        self.yaws = np.asarray(yaws, float)
+        self.v = np.full(views.shape, np.nan)
+        for i in range(k):
+            for j in range(y):
+                if np.isfinite(views[i, j]).all():
+                    self.v[i, j] = norm2d(views[i, j].astype(float))
+        # mean head per angle (aligned) - used to estimate photo angles
+        self.templates = []
+        for j in range(y):
+            ok = [self.v[i, j] for i in range(k) if np.isfinite(self.v[i, j]).all()]
+            if not ok:
+                self.templates.append(None)
+                continue
+            m = ok[0]
+            for _ in range(2):
+                m = norm2d(np.mean([_align(x, m) for x in ok], axis=0))
+            self.templates.append(m)
+
+    def estimate_yaw(self, photo: np.ndarray) -> float:
+        """Angle of a photo, found by which grid angle it matches best."""
+        p = norm2d(photo)
+        errs = np.array([_rms(_align(p, t), t) if t is not None else np.inf
+                         for t in self.templates])
+        j = int(np.argmin(errs))
+        # parabolic refinement between neighbours
+        if 0 < j < len(errs) - 1 and np.isfinite(errs[j - 1:j + 2]).all():
+            a, b, c = errs[j - 1:j + 2]
+            den = a - 2 * b + c
+            off = 0.5 * (a - c) / den if den > 1e-12 else 0.0
+            step = self.yaws[j + 1] - self.yaws[j]
+            return float(self.yaws[j] + np.clip(off, -0.5, 0.5) * step)
+        return float(self.yaws[j])
+
+    def at(self, yaw: float) -> tuple[np.ndarray, np.ndarray]:
+        """(K, 468, 2) heads at this yaw and a (K,) mask of usable heads."""
+        ys = self.yaws
+        yaw = float(np.clip(yaw, ys[0], ys[-1]))
+        jb = int(np.searchsorted(ys, yaw))
+        jb = min(max(jb, 1), len(ys) - 1)
+        ja = jb - 1
+        t = (yaw - ys[ja]) / (ys[jb] - ys[ja])
+        a, b = self.v[:, ja], self.v[:, jb]
+        out = (1 - t) * a + t * b
+        okb = np.isfinite(b).all(axis=(1, 2))
+        oka = np.isfinite(a).all(axis=(1, 2))
+        out[~okb] = a[~okb]          # only one neighbour rendered: use it
+        out[~oka] = b[~oka]
+        mask = oka | okb
+        for i in np.nonzero(mask)[0]:
+            out[i] = norm2d(out[i])
+        return out, mask
+
+
+def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
+              part_names: list[str], regularization: float = 0.05,
+              swap_lr: bool = False, symmetric: bool = False, iterations: int = 6):
+    """photos: list of (468, 2) image landmarks. Returns (FitResult, yaws)."""
+    yaws = [bank.estimate_yaw(p) for p in photos]
+    heads, masks = zip(*(bank.at(y) for y in yaws))
+    mask = np.logical_and.reduce(masks)
+    keep = np.nonzero(mask)[0]
+    heads = [h[keep] for h in heads]
+    ids = [head_ids[i] for i in keep]
+    k = len(ids)
+    targets = [norm2d(p) for p in photos]
+    regs = g.regions(swap_lr)
+
+    # single best head over all photos
+    errs = [np.mean([_rms(_align(t, h[i]), h[i]) for t, h in zip(targets, heads)])
+            for i in range(k)]
+    best = int(np.argmin(errs))
+    baseline = float(errs[best])
+    weights = {p: np.eye(k)[best] for p in part_names}
+    w_global = np.eye(k)[best]
+
+    def preds():
+        return [_predict(h, weights, regs, w_global) for h in heads]
+
+    aligned = [_align(t, h[best]) for t, h in zip(targets, heads)]
+    for _ in range(iterations):
+        a_all = np.vstack([h.reshape(k, -1).T for h in heads])
+        b_all = np.concatenate([a.reshape(-1) for a in aligned])
+        w_global = _simplex_ls(a_all, b_all, None, 0)
+        for p in part_names:
+            idx = regs.get(p)
+            if not idx:
+                weights[p] = w_global
+                continue
+            a = np.vstack([h[:, idx, :].reshape(k, -1).T for h in heads])
+            b = np.concatenate([al[idx].reshape(-1) for al in aligned])
+            spread = ((a - a.mean(1, keepdims=True)) ** 2).sum() / k
+            weights[p] = _simplex_ls(a, b, w_global, regularization * spread)
+        if symmetric:
+            for l, r in g.MIRROR_PAIRS:
+                if l in weights and r in weights:
+                    avg = (weights[l] + weights[r]) / 2
+                    top = np.argsort(-avg)[:4]
+                    w = np.zeros(k)
+                    w[top] = avg[top]
+                    weights[l] = weights[r] = w / w.sum()
+        aligned = [_align(t, pr) for t, pr in zip(targets, preds())]
+
+    pr = preds()
+    err = float(np.mean([_rms(a, p) for a, p in zip(aligned, pr)]))
+    parts = {p: {ids[i]: float(w[i]) for i in np.nonzero(w)[0]} for p, w in weights.items()}
+    res = FitResult(parts, err, baseline, ids[best], aligned[0], pr[0])
+    return res, yaws

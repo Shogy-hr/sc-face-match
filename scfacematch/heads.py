@@ -24,6 +24,9 @@ from .render import Camera, Part, View, render, surface_points, to_camera_frame
 from . import calib
 
 YAWS = (-30.0, 0.0, 30.0)
+# Every head is also rendered at these angles so each photo can be compared
+# with the heads seen from the same angle (see views.py).
+YAW_GRID = (-60.0, -45.0, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0, 60.0)
 ORIENTATIONS = [  # (up, forward) candidates for the exported glb
     ((0, 1, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, -1)),
     ((0, 0, 1), (0, -1, 0)), ((0, 0, 1), (0, 1, 0)),
@@ -196,29 +199,34 @@ def fit_frame(parts, dna_v, cam: Camera, lm: Landmarker, size=640, log=print) ->
     return cam
 
 
-def landmarks_for(parts, dna_v, cam, lm: Landmarker, size=640, debug_dir=None, tag=""):
+def landmarks_for(parts, dna_v, cam, lm: Landmarker, size=640, debug_dir=None, tag="",
+                  grid=YAW_GRID):
+    """Landmarks of one head.
+
+    Returns (fused 3D landmarks from the -30/0/+30 views, frontal render,
+    (len(grid), 468, 2) image landmarks per grid angle - NaN where no face).
+    """
     center, radius = frame_of(dna_v, cam)
-    views, frontal = [], None
-    for yaw in YAWS:
+    per_yaw = np.full((len(grid), 468, 2), np.nan, dtype=np.float32)
+    fuse, frontal = [], None
+    for j, yaw in enumerate(grid):
         img = render(parts, cam, yaw, size=size, center=center, radius=radius)
         if yaw == 0:
             frontal = img
         try:
             pts = lm.detect(img)
-            views.append(pts)
-            if debug_dir:
-                _save_debug(debug_dir, tag, yaw, img, pts)
         except NoFaceFound:
-            if debug_dir:
+            if debug_dir and yaw in YAWS:
                 _save_debug(debug_dir, tag, yaw, img, None)
             if yaw == 0:
                 raise
-            try:  # retry a smaller turn
-                img = render(parts, cam, yaw * 0.6, size=size, center=center, radius=radius)
-                views.append(lm.detect(img))
-            except NoFaceFound:
-                pass
-    return g.fuse_views(views), frontal
+            continue
+        per_yaw[j] = pts[:, :2]
+        if yaw in YAWS:
+            fuse.append(pts)
+            if debug_dir:
+                _save_debug(debug_dir, tag, yaw, img, pts)
+    return g.fuse_views(fuse), frontal, per_yaw
 
 
 def _save_debug(debug_dir, tag, yaw, img, pts):
@@ -329,7 +337,7 @@ def library_path(template: ChfFile) -> Path:
 def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
                   debug_dir=None):
     """head_source yields (head_id, meshes). Returns library arrays."""
-    ids, lms, geos, thumbs = [], [], [], []
+    ids, lms, geos, thumbs, grids = [], [], [], [], []
     cam = corr = None
     for h, meshes in head_source:
         parts, dv = head_parts(meshes, dna_names, exclude)
@@ -349,7 +357,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
             first_debug.mkdir(parents=True, exist_ok=True)
         try:
             dd = debug_dir or (first_debug if not ids else None)  # always keep the first head
-            L, front = landmarks_for(parts, dv, cam, lm, debug_dir=dd, tag=f"head{h:03d}")
+            L, front, grid_pts = landmarks_for(parts, dv, cam, lm, debug_dir=dd, tag=f"head{h:03d}")
         except NoFaceFound:
             log(f"  glava {h}: lice nije prepoznato na renderu, preskačem")
             continue
@@ -361,6 +369,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
         geos.append(geo if geo is not None else L)
         ids.append(h)
         lms.append(L)
+        grids.append(grid_pts)
         thumbs.append(_thumb(front))
         log(f"  glava {h}: OK")
     if len(ids) < 2:
@@ -369,6 +378,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
     cal["geo_available"] = corr is not None
     if corr is not None:
         log(f"Kalibracija detektora: kvaliteta {calib.quality(cal):.2f} (0-1, više je bolje)")
+    cal["views"] = np.stack(grids)
     return ids, np.stack(lms), np.stack(geos), np.stack(thumbs), cal, cam
 
 
@@ -444,9 +454,12 @@ def _thumb(img, size=160):
 def save_library(path, ids, det, geo, thumbs, cal, meta):
     meta = dict(meta, calib_corr=cal["corr"], calib_quality=calib.quality(cal),
                 geo_available=bool(cal.get("geo_available", True)))
+    extra = {}
+    if "views" in cal:
+        extra = {"views": cal["views"].astype(np.float32), "view_yaws": np.array(YAW_GRID)}
     np.savez_compressed(path, head_ids=np.array(ids), det=det, geo=geo, thumbs=thumbs,
                         cal_geo_mean=cal["geo_mean"], cal_det_mean=cal["det_mean"],
-                        cal_beta=cal["beta"], meta=json.dumps(meta))
+                        cal_beta=cal["beta"], meta=json.dumps(meta), **extra)
 
 
 @dataclass
@@ -457,14 +470,18 @@ class Library:
     thumbs: np.ndarray
     cal: dict
     meta: dict
+    views: np.ndarray | None = None      # (K, n_yaws, 468, 2) image landmarks
+    view_yaws: np.ndarray | None = None
 
     @classmethod
     def load(cls, path: Path) -> "Library":
         d = np.load(path, allow_pickle=False)
         cal = {"geo_mean": d["cal_geo_mean"], "det_mean": d["cal_det_mean"],
                "beta": d["cal_beta"]}
+        views = d["views"] if "views" in d.files else None
+        yaws = d["view_yaws"] if "view_yaws" in d.files else None
         return cls([int(x) for x in d["head_ids"]], d["det"], d["geo"], d["thumbs"],
-                   cal, json.loads(str(d["meta"])))
+                   cal, json.loads(str(d["meta"])), views, yaws)
 
     def thumb(self, head_id: int):
         return self.thumbs[self.head_ids.index(head_id)]
