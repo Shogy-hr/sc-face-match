@@ -148,4 +148,23 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
     err = float(np.mean([_rms(a, p) for a, p in zip(aligned, pr)]))
     parts = {p: {ids[i]: float(w[i]) for i in np.nonzero(w)[0]} for p, w in weights.items()}
     res = FitResult(parts, err, baseline, ids[best], aligned[0], pr[0])
+    res.part_scores, res.score = _scores(targets, heads, aligned, pr, regs, lw)
     return res, yaws
+
+
+def _scores(targets, heads, aligned, preds, regs, lw):
+    """Per-region likeness compared with the average game head.
+
+    score = 50 + 50 * (1 - fit_error / average_head_error), clipped to 0..100:
+    50 means "no closer than an average head", 100 "landmarks match exactly".
+    """
+    means = [norm2d(h.mean(0)) for h in heads]
+    mean_al = [_align(t, m, lw) for t, m in zip(targets, means)]
+    out = {}
+    for part, idx in regs.items():
+        e_fit = np.mean([_rms(a[idx], p[idx]) for a, p in zip(aligned, preds)])
+        e_avg = np.mean([_rms(a[idx], m[idx]) for a, m in zip(mean_al, means)])
+        out[part] = float(np.clip(50 + 50 * (1 - e_fit / max(e_avg, 1e-9)), 0, 100))
+    w = {p: float(np.mean(lw[idx])) * len(idx) for p, idx in regs.items()}
+    total = sum(out[p] * w[p] for p in out) / sum(w.values())
+    return out, float(total)

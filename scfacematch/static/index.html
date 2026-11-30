@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC Face Match</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l12 7v14l-12 7-12-7V9z' fill='%230d2233' stroke='%233fd6d0' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%233fd6d0'/%3E%3C/svg%3E">
+<style>
+@font-face { font-family: "Saira"; src: url("/static/fonts/Saira.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 50% 125%; font-display: swap; }
+
+:root {
+  --void: #07111c;        /* page */
+  --hull: #0c1a28;        /* panels */
+  --hull-2: #10233a;      /* raised */
+  --seam: #1c3550;        /* borders */
+  --text: #dbe7f1;
+  --dim: #8aa3b8;
+  --scan: #3fd6d0;        /* active / scan */
+  --scan-soft: rgba(63, 214, 208, .14);
+  --thrust: #f2892b;      /* primary action */
+  --ok: #62d394;
+  --warn: #f1c453;
+  --bad: #ef6f6c;
+  --r-lg: 14px; --r-md: 10px; --r-sm: 6px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: "Saira", system-ui, sans-serif; font-stretch: 100%;
+  background: radial-gradient(1200px 700px at 85% -10%, #0f2840 0%, transparent 60%), var(--void);
+  color: var(--text); font-size: 16px; line-height: 1.5;
+}
+h1, h2, h3 { font-stretch: 87.5%; font-weight: 600; margin: 0; letter-spacing: .01em; }
+h1 { font-size: 2.1rem; line-height: 1.15; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+.dim { color: var(--dim); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--scan); outline-offset: 3px; border-radius: 4px; }
+
+/* ── shell ───────────────────────────────────────── */
+.shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+aside {
+  border-right: 1px solid var(--seam); background: rgba(7, 17, 28, .7);
+  padding: 26px 18px; display: flex; flex-direction: column; gap: 28px;
+  position: sticky; top: 0; height: 100vh;
+}
+.brand { display: flex; gap: 12px; align-items: center; }
+.brand b { font-stretch: 75%; font-size: 1.35rem; font-weight: 700; display: block; line-height: 1.05; }
+.brand small { color: var(--dim); font-size: .8rem; }
+nav { display: flex; flex-direction: column; gap: 4px; }
+nav button {
+  all: unset; cursor: pointer; display: flex; align-items: center; gap: 12px;
+  padding: 11px 14px; border-radius: var(--r-md); color: var(--dim); font-weight: 500;
+}
+nav button:hover { color: var(--text); background: var(--hull); }
+nav button[aria-current="page"] { color: var(--text); background: var(--hull-2);
+  box-shadow: inset 3px 0 0 var(--scan); }
+nav svg { width: 20px; height: 20px; flex: none; }
+.health { margin-top: auto; display: flex; flex-direction: column; gap: 8px; font-size: .86rem; }
+.health div { display: flex; align-items: center; gap: 9px; color: var(--dim); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+.dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+
+main { padding: 34px 44px 60px; max-width: 1180px; width: 100%; }
+.view { display: none; } .view.on { display: block; }
+.lede { margin-top: 6px; color: var(--dim); max-width: 62ch; }
+
+/* ── stepper ─────────────────────────────────────── */
+.steps { display: flex; gap: 0; margin: 28px 0 24px; border: 1px solid var(--seam);
+  border-radius: var(--r-lg); background: var(--hull); overflow: hidden; }
+.steps button { all: unset; flex: 1; display: flex; align-items: center; gap: 12px;
+  padding: 14px 18px; color: var(--dim); cursor: default; position: relative; }
+.steps button + button { border-left: 1px solid var(--seam); }
+.steps .n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  border: 1.5px solid var(--seam); font-weight: 600; font-size: .95rem; flex: none; }
+.steps button.done { color: var(--text); cursor: pointer; }
+.steps button.done .n { border-color: var(--scan); color: var(--scan); }
+.steps button.now { color: var(--text); background: var(--hull-2); }
+.steps button.now .n { background: var(--scan); border-color: var(--scan); color: var(--void); }
+.steps button.now::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0;
+  height: 2px; background: var(--scan); }
+
+.panel { background: var(--hull); border: 1px solid var(--seam); border-radius: var(--r-lg); padding: 24px; }
+.step { display: none; } .step.on { display: block; }
+.row { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; flex-wrap: wrap; }
+
+.btn { border: 1px solid var(--seam); background: var(--hull-2); padding: 11px 20px;
+  border-radius: var(--r-md); cursor: pointer; font-weight: 600; font-stretch: 92%; }
+.btn:hover { border-color: var(--scan); }
+.btn.go { background: var(--thrust); border-color: var(--thrust); color: #1b0d00;
+  padding: 13px 28px; font-size: 1.05rem; }
+.btn.go:hover { filter: brightness(1.08); }
+.btn.line { background: transparent; }
+.btn[disabled] { opacity: .45; cursor: not-allowed; filter: none; }
+
+/* ── step 1: gender ─────────────────────────────── */
+.genders { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.gender { all: unset; cursor: pointer; border: 1px solid var(--seam); border-radius: var(--r-lg);
+  background: linear-gradient(180deg, var(--hull-2), var(--hull)); padding: 22px 22px 20px;
+  display: grid; grid-template-rows: auto auto auto; gap: 10px; position: relative; overflow: hidden; }
+.gender:hover { border-color: var(--scan); }
+.gender[aria-pressed="true"] { border-color: var(--scan); box-shadow: 0 0 0 1px var(--scan), 0 0 40px -10px var(--scan); }
+.gender svg { width: 100%; height: 250px; display: block; }
+.gender .name { font-size: 1.6rem; font-weight: 600; font-stretch: 85%; }
+.gender .note { color: var(--dim); font-size: .92rem; }
+
+/* ── step 2: photos ─────────────────────────────── */
+.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.slot { border: 1.5px dashed var(--seam); border-radius: var(--r-lg); background: var(--void);
+  aspect-ratio: 4 / 5; max-height: 54vh; width: 100%; justify-self: center; position: relative; overflow: hidden; cursor: pointer; display: grid; }
+.slot:hover, .slot.drag { border-color: var(--scan); }
+.slot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.slot .empty { place-self: center; text-align: center; padding: 16px; display: grid; gap: 8px;
+  justify-items: center; color: var(--dim); }
+.slot .empty svg { width: 92px; height: 92px; }
+.slot .empty b { color: var(--text); font-weight: 600; font-size: 1.05rem; }
+.slot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.slot .tag { position: absolute; left: 10px; right: 10px; bottom: 10px; background: rgba(7,17,28,.86);
+  border-radius: var(--r-sm); padding: 7px 10px; font-size: .88rem; display: flex; gap: 8px; align-items: center; }
+.slot .x { position: absolute; top: 8px; right: 8px; z-index: 2; border: 0; border-radius: 50%;
+  width: 30px; height: 30px; background: rgba(7,17,28,.85); cursor: pointer; }
+.slot.scanning::after { content: ""; position: absolute; left: 0; right: 0; height: 3px; top: 0;
+  background: var(--scan); box-shadow: 0 0 18px 4px var(--scan); animation: scan 1.4s ease-in-out infinite; }
+@keyframes scan { 0% { top: 0 } 50% { top: calc(100% - 3px) } 100% { top: 0 } }
+.tips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
+.tips div { font-size: .9rem; color: var(--dim); border-top: 1px solid var(--seam); padding-top: 10px; }
+.tips b { display: block; color: var(--text); font-weight: 600; }
+.notes { margin-top: 16px; display: grid; gap: 8px; }
+.note { border-left: 3px solid var(--warn); background: rgba(241,196,83,.07); padding: 9px 14px;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; font-size: .95rem; }
+.note.bad { border-color: var(--bad); background: rgba(239,111,108,.08); }
+
+/* ── step 3: adjust ─────────────────────────────── */
+.adjust { display: grid; grid-template-columns: 1.25fr 1fr; gap: 24px; align-items: start; }
+.field { display: grid; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--seam); }
+.field:first-child { padding-top: 0; }
+.field:last-child { border-bottom: 0; }
+.field > label, .field > .lbl { font-weight: 600; }
+.field > label.check { font-weight: 400; }
+.seg { justify-self: start; }
+.help { color: var(--dim); font-size: .9rem; }
+.chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.char { all: unset; cursor: pointer; border: 1px solid var(--seam); border-radius: var(--r-md);
+  padding: 10px 12px; background: var(--void); display: grid; gap: 2px; }
+.char[aria-pressed="true"] { border-color: var(--scan); background: var(--scan-soft); }
+.char span { font-size: .82rem; color: var(--dim); }
+.seg { display: inline-flex; border: 1px solid var(--seam); border-radius: var(--r-md); overflow: hidden; }
+.seg button { all: unset; cursor: pointer; padding: 8px 22px; }
+.seg button + button { border-left: 1px solid var(--seam); }
+.seg button[aria-pressed="true"] { background: var(--scan); color: var(--void); font-weight: 600; }
+.eye { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--seam);
+  box-shadow: inset 0 0 0 6px rgba(0,0,0,.25); flex: none; }
+input[type=color] { width: 46px; height: 46px; border: 2px solid var(--seam); border-radius: 50%;
+  background: none; padding: 0; cursor: pointer; flex: none; overflow: hidden; }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+input[type=color]::-moz-color-swatch { border: 0; border-radius: 50%; }
+input[type=text], select { background: var(--void); border: 1px solid var(--seam); border-radius: var(--r-sm);
+  padding: 9px 12px; width: 100%; }
+input[type=range] { width: 100%; accent-color: var(--scan); }
+.range-ends { display: flex; justify-content: space-between; font-size: .86rem; color: var(--dim); }
+label.check { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+input[type=checkbox] { accent-color: var(--scan); width: 18px; height: 18px; }
+details summary { cursor: pointer; color: var(--dim); }
+.facecard { position: sticky; top: 24px; display: grid; gap: 12px; }
+.facecard img { width: 100%; border-radius: var(--r-md); border: 1px solid var(--seam); }
+
+/* ── step 4: result ─────────────────────────────── */
+.working { text-align: center; padding: 40px 10px; display: grid; gap: 16px; justify-items: center; }
+.bar { width: min(520px, 100%); height: 8px; background: var(--void); border-radius: 99px; overflow: hidden;
+  border: 1px solid var(--seam); }
+.bar i { display: block; height: 100%; width: 0; background: var(--scan); transition: width .4s; }
+.bar.indef i { width: 35%; animation: indef 1.3s ease-in-out infinite; }
+@keyframes indef { 0% { transform: translateX(-100%) } 100% { transform: translateX(300%) } }
+.log { width: min(720px, 100%); text-align: left; max-height: 220px; overflow: auto; background: var(--void);
+  border: 1px solid var(--seam); border-radius: var(--r-sm); padding: 10px 12px; font-size: .82rem;
+  color: var(--dim); white-space: pre-wrap; }
+.result { display: grid; grid-template-columns: 1.3fr 1fr; gap: 24px; align-items: start; }
+.compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+.compare figure { margin: 0; display: grid; gap: 8px; }
+.compare img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--seam);
+  background: #4a4f57; }
+.compare figcaption { font-size: .9rem; color: var(--dim); }
+.compare .arrow { color: var(--scan); font-size: 1.6rem; }
+.flip { display: flex; gap: 8px; margin-top: 4px; }
+.flip button { all: unset; cursor: pointer; font-size: .85rem; color: var(--dim); padding: 2px 8px;
+  border-radius: var(--r-sm); border: 1px solid var(--seam); }
+.flip button[aria-pressed="true"] { color: var(--void); background: var(--scan); border-color: var(--scan); }
+.score { display: grid; grid-template-columns: 140px 1fr; gap: 20px; align-items: center; }
+.ring { position: relative; width: 140px; height: 140px; }
+.ring svg { transform: rotate(-90deg); }
+.ring b { position: absolute; inset: 0; display: grid; place-items: center; font-size: 2.2rem;
+  font-weight: 600; font-stretch: 85%; }
+.bars { display: grid; gap: 9px; }
+.bars div { display: grid; grid-template-columns: 120px 1fr 40px; gap: 10px; align-items: center; font-size: .92rem; }
+.bars .t { height: 6px; background: var(--void); border-radius: 99px; overflow: hidden; }
+.bars .t i { display: block; height: 100%; background: var(--scan); }
+.bars span:last-child { text-align: right; color: var(--dim); }
+.ingame { margin-top: 18px; font-size: .92rem; color: var(--dim); border-top: 1px solid var(--seam); padding-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; margin-top: 10px; }
+td { padding: 6px 4px; border-bottom: 1px solid var(--seam); }
+td:first-child { color: var(--dim); width: 38%; }
+
+/* ── lists / settings ───────────────────────────── */
+.list { display: grid; gap: 10px; }
+.item { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center;
+  border: 1px solid var(--seam); border-radius: var(--r-md); background: var(--hull); padding: 14px 16px; }
+.item .meta { color: var(--dim); font-size: .88rem; }
+.pill { font-size: .8rem; padding: 2px 9px; border-radius: 99px; border: 1px solid var(--seam); color: var(--dim); }
+.pill.ok { color: var(--ok); border-color: rgba(98,211,148,.4); }
+.settings { display: grid; gap: 18px; }
+.settings .panel h2 { margin-bottom: 4px; }
+.kv { display: grid; grid-template-columns: 170px 1fr; gap: 8px 16px; margin-top: 14px; font-size: .95rem; }
+.kv dt { color: var(--dim); } .kv dd { margin: 0; word-break: break-all; }
+.toast { position: fixed; right: 24px; bottom: 24px; background: var(--hull-2); border: 1px solid var(--scan);
+  padding: 12px 18px; border-radius: var(--r-md); max-width: min(420px, calc(100vw - 48px));
+  display: none; z-index: 9; overflow-wrap: anywhere; }
+.toast.bad { border-color: var(--bad); }
+.toast.on { display: block; }
+.empty-state { text-align: center; padding: 40px 10px; color: var(--dim); display: grid; gap: 14px; justify-items: center; }
+
+@media (max-width: 960px) {
+  .shell { grid-template-columns: 1fr; }
+  aside { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; }
+  nav { flex-direction: row; } .health { display: none; }
+  main { padding: 22px 16px 50px; }
+  .genders, .slots, .adjust, .result, .tips { grid-template-columns: 1fr; }
+  .steps .lbl { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slot.scanning::after, .bar.indef i { animation: none; }
+  .bar i { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div class="brand">
+      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true">
+        <path d="M20 2l16 9v18l-16 9-16-9V11z" fill="#0d2233" stroke="#3fd6d0" stroke-width="1.6"/>
+        <g fill="#3fd6d0"><circle cx="15" cy="17" r="1.6"/><circle cx="25" cy="17" r="1.6"/>
+        <circle cx="20" cy="22" r="1.4"/><circle cx="16" cy="27" r="1.2"/><circle cx="24" cy="27" r="1.2"/>
+        <circle cx="20" cy="29" r="1.2"/></g>
+        <path d="M15 17L20 22 25 17M16 27L20 29 24 27M20 22V29" stroke="#3fd6d0" stroke-width=".7" fill="none" opacity=".7"/>
+      </svg>
+      <div><b>SC Face Match</b><small>Fan alat za Star Citizen</small></div>
+    </div>
+    <nav>
+      <button data-view="new" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/><path d="M19 3v6M16 6h6"/></svg>
+        Novi lik</button>
+      <button data-view="chars">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="11" r="2.5"/><path d="M5 18c1-2.2 2.3-3.2 4-3.2s3 1 4 3.2M15 9h4M15 13h4"/></svg>
+        Moji likovi</button>
+      <button data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+        Postavke</button>
+    </nav>
+    <div class="health" id="health"></div>
+  </aside>
+
+  <main>
+    <!-- ── NEW CHARACTER ─────────────────────────── -->
+    <section class="view on" id="view-new">
+      <h1>Napravi lika iz svojih fotografija</h1>
+      <p class="lede">Alat prepozna crte lica i složi najbliži spoj glava iz Star Citizena. Kosa, koža i odjeća ostaju s lika kojeg odabereš.</p>
+
+      <div class="steps" role="list">
+        <button data-step="1" class="now"><span class="n">1</span><span class="lbl">Spol</span></button>
+        <button data-step="2"><span class="n">2</span><span class="lbl">Fotografije</span></button>
+        <button data-step="3"><span class="n">3</span><span class="lbl">Prilagodi</span></button>
+        <button data-step="4"><span class="n">4</span><span class="lbl">Gotov lik</span></button>
+      </div>
+
+      <!-- step 1 -->
+      <div class="step on" id="step-1">
+        <div class="genders">
+          <button class="gender" data-gender="M" aria-pressed="false">
+            <svg viewBox="0 0 300 250" aria-hidden="true">
+              <defs><linearGradient id="gm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fd6d0" stop-opacity=".9"/><stop offset="1" stop-color="#3fd6d0" stop-opacity=".15"/></linearGradient></defs>
+              <path d="M150 30c-34 0-56 25-56 60 0 22 6 40 16 53 7 9 18 18 40 18s33-9 40-18c10-13 16-31 16-53 0-35-22-60-56-60z" fill="none" stroke="url(#gm)" stroke-width="2"/>
+              <path d="M96 78c4-30 26-48 54-48s50 18 54 48c-10-14-30-20-54-20s-44 6-54 20z" fill="#3fd6d0" opacity=".18"/>
+              <path d="M120 162c0 14-3 22-12 28-22 10-52 18-62 50M180 162c0 14 3 22 12 28 22 10 52 18 62 50" fill="none" stroke="url(#gm)" stroke-width="2"/>
+              <g fill="#3fd6d0"><circle cx="129" cy="92" r="2.4"/><circle cx="171" cy="92" r="2.4"/><circle cx="150" cy="112" r="2.2"/>
+              <circle cx="136" cy="134" r="2"/><circle cx="164" cy="134" r="2"/><circle cx="150" cy="138" r="2"/><circle cx="150" cy="158" r="2"/>
+              <circle cx="112" cy="118" r="1.7"/><circle cx="188" cy="118" r="1.7"/><circle cx="150" cy="70" r="1.7"/></g>
+              <path d="M129 92L150 112 171 92M136 134L150 138 164 134M150 112V138M112 118L136 134M188 118L164 134M150 138V158M129 92L150 70 171 92" stroke="#3fd6d0" stroke-width=".8" fill="none" opacity=".55"/>
+            </svg>
+            <span class="name">Muško</span>
+            <span class="note" data-note="M">Provjeravam…</span>
+          </button>
+          <button class="gender" data-gender="F" aria-pressed="false">
+            <svg viewBox="0 0 300 250" aria-hidden="true">
+              <defs><linearGradient id="gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fd6d0" stop-opacity=".9"/><stop offset="1" stop-color="#3fd6d0" stop-opacity=".15"/></linearGradient></defs>
+              <path d="M150 36c-30 0-50 24-50 56 0 20 5 36 14 48 7 9 17 17 36 17s29-8 36-17c9-12 14-28 14-48 0-32-20-56-50-56z" fill="none" stroke="url(#gf)" stroke-width="2"/>
+              <path d="M150 22c-44 0-68 32-66 76 1 30-6 58-18 78 22-4 36-14 42-30-6-22-8-46-2-66 8 6 22 10 44 10s36-4 44-10c6 20 4 44-2 66 6 16 20 26 42 30-12-20-19-48-18-78 2-44-22-76-66-76z" fill="#3fd6d0" opacity=".16"/>
+              <path d="M126 156c0 12-2 20-10 26-20 10-48 20-58 48M174 156c0 12 2 20 10 26 20 10 48 20 58 48" fill="none" stroke="url(#gf)" stroke-width="2"/>
+              <g fill="#3fd6d0"><circle cx="132" cy="94" r="2.4"/><circle cx="168" cy="94" r="2.4"/><circle cx="150" cy="112" r="2.2"/>
+              <circle cx="138" cy="131" r="2"/><circle cx="162" cy="131" r="2"/><circle cx="150" cy="134" r="2"/><circle cx="150" cy="152" r="2"/>
+              <circle cx="117" cy="116" r="1.7"/><circle cx="183" cy="116" r="1.7"/><circle cx="150" cy="74" r="1.7"/></g>
+              <path d="M132 94L150 112 168 94M138 131L150 134 162 131M150 112V134M117 116L138 131M183 116L162 131M150 134V152M132 94L150 74 168 94" stroke="#3fd6d0" stroke-width=".8" fill="none" opacity=".55"/>
+            </svg>
+            <span class="name">Žensko</span>
+            <span class="note" data-note="F">Provjeravam…</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- step 2 -->
+      <div class="step" id="step-2">
+        <div class="panel">
+          <div class="slots">
+            <div class="slot" data-slot="left"></div>
+            <div class="slot" data-slot="front"></div>
+            <div class="slot" data-slot="right"></div>
+          </div>
+          <div class="tips">
+            <div><b>Dobro svjetlo</b>Ravnomjerno sprijeda, bez jakih sjena.</div>
+            <div><b>Neutralan izraz</b>Usta zatvorena, bez smiješka.</div>
+            <div><b>Bez naočala</b>I kosa maknuta s čela i očiju.</div>
+            <div><b>Oko 30°</b>Za bočne slike glava, ne kamera.</div>
+          </div>
+          <p class="help" style="margin-top:12px">Dovoljna je i jedna slika sprijeda, ali s tri je rezultat puno točniji. Redoslijed nije bitan, alat sam prepozna kut.</p>
+          <div class="notes" id="photo-notes"></div>
+        </div>
+        <div class="actions">
+          <button class="btn line" data-goto="1">Natrag</button>
+          <button class="btn go" id="analyze" disabled>Analiziraj lice</button>
+        </div>
+      </div>
+
+      <!-- step 3 -->
+      <div class="step" id="step-3">
+        <div class="adjust">
+          <div class="panel">
+            <div class="field">
+              <span class="lbl">Lik iz igre</span>
+              <span class="help">Kosa, koža i odjeća ostaju s ovog lika. Mijenja se samo lice.</span>
+              <div class="chars" id="chars"></div>
+            </div>
+            <div class="field">
+              <span class="lbl">Ima li osoba na slikama bradu?</span>
+              <span class="help">Brada skriva liniju čeljusti, pa alat tada više vjeruje ostatku lica.</span>
+              <div class="seg" id="beard"><button aria-pressed="true" data-v="0">Ne</button><button aria-pressed="false" data-v="1">Da</button></div>
+            </div>
+            <div class="field">
+              <span class="lbl">Boja očiju</span>
+              <div class="eye">
+                <input type="color" id="eye-color" aria-label="Boja očiju">
+                <span class="help" id="eye-help"></span>
+              </div>
+              <label class="check"><input type="checkbox" id="eye-keep"> Ne mijenjaj boju očiju lika</label>
+            </div>
+            <div class="field">
+              <label for="smooth">Kako složiti lice</label>
+              <input type="range" id="smooth" min="0" max="30" value="5">
+              <div class="range-ends"><span>Preciznije</span><span>Prirodnije</span></div>
+            </div>
+            <div class="field">
+              <label for="cname">Ime lika</label>
+              <input type="text" id="cname" value="Moj lik" maxlength="40">
+            </div>
+            <div class="field">
+              <details><summary>Napredno</summary>
+                <div style="display:grid;gap:10px;margin-top:12px">
+                  <label class="check"><input type="checkbox" id="sym"> Simetrično lice</label>
+                  <label class="check"><input type="checkbox" id="swap"> Zamijeni lijevu i desnu stranu (ako lik izgleda zrcaljeno)</label>
+                  <label class="check"><input type="checkbox" id="prev" checked> Napravi pregled lika (nekoliko sekundi)</label>
+                </div>
+              </details>
+            </div>
+          </div>
+          <div class="facecard">
+            <img id="face-front" alt="Tvoja slika s prepoznatim točkama lica">
+            <p class="help" id="angles"></p>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn line" data-goto="2">Natrag</button>
+          <button class="btn go" id="generate">Napravi lik</button>
+        </div>
+      </div>
+
+      <!-- step 4 -->
+      <div class="step" id="step-4">
+        <div class="panel working" id="working">
+          <h2 id="work-title">Radim lik…</h2>
+          <p class="dim" id="work-text"></p>
+          <div class="bar indef" id="work-bar"><i></i></div>
+          <details><summary>Detalji</summary><div class="log" id="work-log"></div></details>
+        </div>
+        <div id="done" hidden>
+          <div class="result">
+            <div class="panel">
+              <div class="compare">
+                <figure><img id="r-photo" alt="Tvoja slika"><figcaption>Tvoja slika</figcaption></figure>
+                <span class="arrow" aria-hidden="true">›</span>
+                <figure><img id="r-game" alt="Lik kako ga igra slaže"><figcaption>Lik kako ga igra slaže
+                  <span class="flip"><button aria-pressed="true" data-i="0">Sprijeda</button><button aria-pressed="false" data-i="1">Poluprofil</button></span></figcaption></figure>
+              </div>
+              <p class="help" style="margin-top:12px">Pregled je oblik glave bez tekstura. Kosa, koža i boje vide se tek u igri.</p>
+            </div>
+            <div class="panel">
+              <div class="score">
+                <div class="ring"><svg width="140" height="140" viewBox="0 0 140 140"><circle cx="70" cy="70" r="60" stroke="#1c3550" stroke-width="10" fill="none"/>
+                  <circle id="ring" cx="70" cy="70" r="60" stroke="#3fd6d0" stroke-width="10" fill="none" stroke-linecap="round" stroke-dasharray="377" stroke-dashoffset="377"/></svg><b id="score">–</b></div>
+                <div><h3>Sličnost</h3><p class="help">Procjena prema točkama lica. 50 je prosječna glava iz igre, 100 savršeno poklapanje.</p></div>
+              </div>
+              <div class="bars" id="bars" style="margin-top:18px"></div>
+            </div>
+          </div>
+          <div class="notes" id="result-notes"></div>
+          <div class="actions">
+            <button class="btn line" id="again">Napravi još jedan</button>
+            <button class="btn" id="dl">Preuzmi .chf</button>
+            <button class="btn go" id="install">Spremi u Star Citizen</button>
+          </div>
+          <p class="ingame">U igri: otvori uređivač lika, klikni <b>Load &amp; Save</b> i odaberi lika s imenom koje si upisao.</p>
+          <details style="margin-top:14px"><summary>Od kojih glava je lice složeno</summary><table id="parts"></table></details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── MY CHARACTERS ─────────────────────────── -->
+    <section class="view" id="view-chars">
+      <h1>Moji likovi</h1>
+      <p class="lede" id="chars-folder"></p>
+      <div class="list" id="char-list" style="margin-top:24px"></div>
+    </section>
+
+    <!-- ── SETTINGS ──────────────────────────────── -->
+    <section class="view" id="view-settings">
+      <h1>Postavke</h1>
+      <p class="lede">Uglavnom se sve postavi samo. Ovdje možeš promijeniti instalaciju igre i ponovno pripremiti glave nakon patcha.</p>
+      <div class="settings" style="margin-top:24px">
+        <div class="panel">
+          <h2>Igra</h2>
+          <p class="help">Mapa u kojoj je Star Citizen instaliran i verzija igre.</p>
+          <div class="row" style="margin-top:14px">
+            <div style="flex:3;min-width:260px"><input type="text" id="root" list="roots" placeholder="C:\…\Roberts Space Industries\StarCitizen"><datalist id="roots"></datalist></div>
+            <div style="flex:1;min-width:120px"><select id="channel"></select></div>
+            <button class="btn" id="save-game">Spremi</button>
+          </div>
+          <dl class="kv" id="game-kv"></dl>
+        </div>
+        <div class="panel">
+          <h2>Glave iz igre</h2>
+          <p class="help">Alat iz igre izvuče sve glave i jednom ih pripremi. Ponovi to kad patch doda nove glave.</p>
+          <div class="list" id="libs" style="margin-top:14px"></div>
+          <div class="log" id="lib-log" hidden style="margin-top:12px"></div>
+        </div>
+        <div class="panel">
+          <h2>StarBreaker</h2>
+          <p class="help">Alat otvorenog koda koji čita datoteke igre. Preuzmi novi ako nakon patcha nešto prestane raditi.</p>
+          <dl class="kv" id="sb-kv"></dl>
+          <div class="actions" style="justify-content:flex-start"><button class="btn" id="sb-dl">Preuzmi najnoviji</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const S = { status: null, gender: null, files: {}, session: null, analysis: null,
+            template: null, beard: false, result: null, previewIdx: 0 };
+const SLOTS = { left: ["Lijevo", "Glava okrenuta oko 30° ulijevo"],
+                front: ["Sprijeda", "Gledaj ravno u kameru"],
+                right: ["Desno", "Glava okrenuta oko 30° udesno"] };
+
+function toast(msg, bad = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = "toast", 5000);
+}
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || "Greška na poslužitelju");
+  return body;
+}
+const post = (p, data) => api(p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data || {}) });
+async function poll(job, onTick) {
+  for (;;) {
+    const j = await api("/api/jobs/" + job);
+    onTick && onTick(j);
+    if (j.state !== "running") return j;
+    await new Promise(r => setTimeout(r, 700));
+  }
+}
+setInterval(() => fetch("/api/ping", { method: "POST" }).catch(() => {}), 5000);
+fetch("/api/ping", { method: "POST" });
+
+/* ── navigation ─────────────────────────────── */
+$$("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));
+function showView(v) {
+  $$("nav button").forEach(b => b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  $$(".view").forEach(s => s.classList.toggle("on", s.id === "view-" + v));
+  if (v === "chars") loadChars();
+  if (v === "settings") renderSettings();
+}
+let step = 1;
+function goStep(n) {
+  step = n;
+  $$(".step").forEach(s => s.classList.toggle("on", s.id === "step-" + n));
+  $$(".steps button").forEach(b => {
+    const k = +b.dataset.step;
+    b.className = k === n ? "now" : k < n ? "done" : "";
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$$(".steps button").forEach(b => b.onclick = () => { if (b.classList.contains("done")) goStep(+b.dataset.step); });
+$$("[data-goto]").forEach(b => b.onclick = () => goStep(+b.dataset.goto));
+
+/* ── status ─────────────────────────────────── */
+async function refresh() {
+  S.status = await api("/api/status");
+  const st = S.status, g = st.game, L = st.libraries;
+  const h = [];
+  h.push(`<div><span class="dot ${g.p4k ? "ok" : "bad"}"></span>${g.p4k ? "Igra " + g.channel : "Igra nije pronađena"}</div>`);
+  h.push(`<div><span class="dot ${st.starbreaker ? "ok" : "warn"}"></span>${st.starbreaker ? "StarBreaker spreman" : "StarBreaker se preuzima pri prvom korištenju"}</div>`);
+  h.push(`<div><span class="dot ${L.M.ready ? "ok" : "warn"}"></span>Muške glave: ${L.M.ready ? L.M.heads : "nisu pripremljene"}</div>`);
+  h.push(`<div><span class="dot ${L.F.ready ? "ok" : "warn"}"></span>Ženske glave: ${L.F.ready ? L.F.heads : "nisu pripremljene"}</div>`);
+  $("#health").innerHTML = h.join("");
+  for (const sx of ["M", "F"]) {
+    const lib = L[sx], n = st.templates.filter(t => t.gender === sx).length;
+    $(`[data-note="${sx}"]`).textContent =
+      !n ? (sx === "M" ? "Prvo u igri napravi i izvezi muškog lika." : "Prvo u igri napravi i izvezi ženskog lika.")
+      : lib.ready ? (lib.angles ? "Spremno." : "Spremno. Glave se mogu pripremiti ponovno za bolji rezultat.")
+      : "Prvi put: alat će pripremiti glave iz igre (oko 10 minuta).";
+  }
+}
+
+/* ── step 1 ─────────────────────────────────── */
+$$(".gender").forEach(b => b.onclick = () => {
+  const sx = b.dataset.gender;
+  if (!S.status.templates.some(t => t.gender === sx)) {
+    toast((sx === "M" ? "Nema muškog" : "Nema ženskog") + " lika iz igre. U uređivaču lika napravi jednog i spremi ga (Load & Save), pa probaj ponovno.", true);
+    return;
+  }
+  S.gender = sx;
+  $$(".gender").forEach(x => x.setAttribute("aria-pressed", x === b));
+  renderSlots(); goStep(2);
+});
+
+/* ── step 2 ─────────────────────────────────── */
+const headIcon = turn => `<svg viewBox="0 0 92 92" fill="none" stroke="currentColor" stroke-width="2">
+  <ellipse cx="46" cy="42" rx="22" ry="27"/>
+  <circle cx="${38 + turn}" cy="38" r="2.4" fill="currentColor"/><circle cx="${54 + turn}" cy="38" r="2.4" fill="currentColor"/>
+  <path d="M${46 + turn * 1.6} 42l${turn > 0 ? 4 : turn < 0 ? -4 : 0} 9h${turn > 0 ? -5 : turn < 0 ? 5 : -4}"/>
+  <path d="M${40 + turn} 58q${6} 3 12 0"/><path d="M30 80c4-6 10-9 16-9s12 3 16 9"/></svg>`;
+function renderSlots() {
+  for (const el of $$(".slot")) {
+    const k = el.dataset.slot, f = S.files[k], a = S.analysis && S.analysis.photos[k];
+    const turn = k === "left" ? -7 : k === "right" ? 7 : 0;
+    if (!f) {
+      el.innerHTML = `<div class="empty">${headIcon(turn)}<b>${SLOTS[k][0]}</b><span>${SLOTS[k][1]}</span><span>Klikni ili povuci sliku ovdje</span></div><input type="file" accept="image/*" aria-label="${SLOTS[k][0]}">`;
+    } else {
+      const src = a && a.image ? a.image : f.url;
+      const tag = a ? (a.found ? `<span class="dot ok"></span>Lice pronađeno, kut ${a.angle > 0 ? "+" : ""}${a.angle}°` : `<span class="dot bad"></span>${a.message}`) : `${SLOTS[k][0]}`;
+      el.innerHTML = `<img src="${src}" alt="${SLOTS[k][0]}"><button class="x" aria-label="Ukloni sliku">✕</button><div class="tag">${tag}</div><input type="file" accept="image/*" aria-label="Zamijeni sliku">`;
+      $(".x", el).onclick = e => { e.preventDefault(); e.stopPropagation(); delete S.files[k]; S.analysis = null; renderSlots(); };
+    }
+    const inp = $("input", el);
+    inp.onchange = () => inp.files[0] && setFile(k, inp.files[0]);
+    el.ondragover = e => { e.preventDefault(); el.classList.add("drag"); };
+    el.ondragleave = () => el.classList.remove("drag");
+    el.ondrop = e => { e.preventDefault(); el.classList.remove("drag"); e.dataTransfer.files[0] && setFile(k, e.dataTransfer.files[0]); };
+  }
+  $("#analyze").disabled = !Object.keys(S.files).length;
+}
+function setFile(k, file) {
+  S.files[k] = { file, url: URL.createObjectURL(file) }; S.analysis = null; renderSlots();
+  $("#photo-notes").innerHTML = "";
+}
+$("#analyze").onclick = async () => {
+  const fd = new FormData();
+  for (const [k, f] of Object.entries(S.files)) fd.append(k, f.file);
+  $$(".slot").forEach(s => S.files[s.dataset.slot] && s.classList.add("scanning"));
+  $("#analyze").disabled = true;
+  try {
+    S.analysis = await api("/api/analyze?gender=" + S.gender, { method: "POST", body: fd });
+    S.session = S.analysis.session;
+    renderSlots();
+    $("#photo-notes").innerHTML = S.analysis.tips.map(t => `<div class="note">${t}</div>`).join("");
+    const found = Object.values(S.analysis.photos).filter(p => p.found).length;
+    if (found) { prepareAdjust(); setTimeout(() => goStep(3), 900); }
+  } catch (e) {
+    $("#photo-notes").innerHTML = `<div class="note bad">${e.message}</div>`;
+  } finally {
+    $$(".slot").forEach(s => s.classList.remove("scanning"));
+    $("#analyze").disabled = false;
+  }
+};
+
+/* ── step 3 ─────────────────────────────────── */
+function prepareAdjust() {
+  const list = S.status.templates.filter(t => t.gender === S.gender);
+  S.template = S.template && list.some(t => t.path === S.template) ? S.template : list[0].path;
+  $("#chars").innerHTML = list.map(t => `<button class="char" data-p="${encodeURIComponent(t.path)}" aria-pressed="${t.path === S.template}">${t.name}<span>${t.generated ? "Napravio ovaj alat" : "Spremljen " + t.modified}</span></button>`).join("");
+  $$(".char").forEach(b => b.onclick = () => { S.template = decodeURIComponent(b.dataset.p); $$(".char").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  const p = S.analysis.photos, key = p.front && p.front.found ? "front" : Object.keys(p).find(k => p[k].found);
+  $("#face-front").src = p[key].image;
+  $("#angles").textContent = "Kutovi slika: " + Object.entries(p).filter(([, v]) => v.found).map(([k, v]) => `${SLOTS[k][0].toLowerCase()} ${v.angle > 0 ? "+" : ""}${v.angle}°`).join(", ");
+  const eye = S.analysis.eye;
+  if (eye) {
+    $("#eye-color").value = eye.game;
+    $("#eye-help").textContent = "Izmjereno na slici. Klikni boju ako je želiš promijeniti.";
+  } else {
+    $("#eye-color").value = "#6b7e94";
+    $("#eye-help").textContent = "Boju očiju nisam uspio izmjeriti. Odaberi je ručno.";
+  }
+}
+$$("#beard button").forEach(b => b.onclick = () => { S.beard = b.dataset.v === "1"; $$("#beard button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+
+$("#generate").onclick = async () => {
+  goStep(4);
+  $("#working").hidden = false; $("#done").hidden = true;
+  $("#work-title").textContent = "Radim lik…"; $("#work-text").textContent = "";
+  $("#work-log").textContent = ""; $("#work-bar").className = "bar indef";
+  try {
+    const { job } = await post("/api/generate", {
+      session: S.session, template: S.template, name: $("#cname").value || "Moj lik",
+      beard: S.beard, eye: $("#eye-keep").checked ? "off" : $("#eye-color").value,
+      smooth: +$("#smooth").value / 100, symmetric: $("#sym").checked, swap_lr: $("#swap").checked,
+      preview: $("#prev").checked });
+    const j = await poll(job, j => {
+      $("#work-log").textContent = j.log.join("\n"); $("#work-log").scrollTop = 1e9;
+      const p = j.progress || {};
+      if (p.stage === "library") {
+        $("#work-title").textContent = "Pripremam glave iz igre";
+        $("#work-text").textContent = `Samo prvi put za ovaj spol. Glava ${p.done} od oko ${p.total}.`;
+        $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%";
+      } else if (p.stage === "preview") {
+        $("#work-title").textContent = "Slažem lik kao u igri"; $("#work-text").textContent = "Još nekoliko sekundi.";
+        $("#work-bar").className = "bar indef";
+      } else if (p.stage === "fit") {
+        $("#work-title").textContent = "Tražim najbliži spoj glava"; $("#work-bar").className = "bar indef";
+      }
+    });
+    if (j.state === "error") throw new Error(j.error);
+    showResult(j.result); refresh();
+  } catch (e) {
+    $("#work-title").textContent = "Lik nije napravljen";
+    $("#work-text").textContent = e.message; $("#work-bar").className = "bar";
+  }
+};
+
+/* ── step 4 ─────────────────────────────────── */
+function showResult(r) {
+  S.result = r; S.previewIdx = 0;
+  $("#working").hidden = true; $("#done").hidden = false;
+  $("#r-photo").src = r.photo;
+  $("#r-game").src = r.preview[0] || "";
+  $(".flip").hidden = r.preview.length < 2;
+  $$(".flip button").forEach(b => b.onclick = () => { $("#r-game").src = r.preview[+b.dataset.i]; $$(".flip button").forEach(x => x.setAttribute("aria-pressed", x === b)); });
+  const sc = r.score ?? 0;
+  $("#score").textContent = r.score != null ? sc + "%" : "–";
+  $("#ring").style.strokeDashoffset = 377 * (1 - sc / 100);
+  $("#bars").innerHTML = r.groups.map(g => `<div><span>${g.label}</span><span class="t"><i style="width:${g.score}%"></i></span><span>${g.score}%</span></div>`).join("");
+  const notes = [...r.warnings];
+  if (r.eye.game) notes.unshift(`Boja očiju upisana u lika: <span class="swatch" style="display:inline-block;width:16px;height:16px;vertical-align:-3px;background:${r.eye.game}"></span> ${r.eye.game}`);
+  $("#result-notes").innerHTML = notes.map(n => `<div class="note" style="border-color:var(--scan);background:var(--scan-soft)">${n}</div>`).join("");
+  $("#parts").innerHTML = r.parts.map(p => `<tr><td>${p.part}</td><td>${p.heads.map(h => `glava ${h.head} (${h.share}%)`).join(", ")}</td></tr>`).join("");
+}
+$("#dl").onclick = () => location.href = `/api/characters/${encodeURIComponent(S.result.file)}/download`;
+$("#install").onclick = async () => {
+  try { const r = await post(`/api/characters/${encodeURIComponent(S.result.file)}/install`); toast("Spremljeno u igru. U uređivaču lika otvori Load & Save."); }
+  catch (e) { toast(e.message, true); }
+};
+$("#again").onclick = () => { S.files = {}; S.analysis = null; renderSlots(); goStep(2); };
+
+/* ── my characters ──────────────────────────── */
+async function loadChars() {
+  const d = await api("/api/characters");
+  $("#chars-folder").textContent = d.game_folder ? "Likovi koje spremiš u igru idu u " + d.game_folder : "Mapa s likovima igre nije pronađena. Provjeri Postavke.";
+  $("#char-list").innerHTML = d.characters.length ? d.characters.map(c => `
+    <div class="item"><div><b>${c.file.replace(/\.chf$/, "")}</b>
+      <div class="meta">${c.gender === "F" ? "Žensko" : "Muško"}, napravljen ${c.made} ${c.installed ? '<span class="pill ok">u igri</span>' : ""}</div></div>
+      <div class="row"><button class="btn line" data-a="del" data-f="${c.file}">Obriši</button><button class="btn" data-a="dl" data-f="${c.file}">Preuzmi</button><button class="btn go" data-a="inst" data-f="${c.file}">Spremi u igru</button></div></div>`).join("")
+    : `<div class="empty-state panel"><h2>Još nema likova</h2><p>Napravi prvog lika iz svojih fotografija.</p><button class="btn go" onclick="showView('new')">Novi lik</button></div>`;
+  $$("#char-list [data-a]").forEach(b => b.onclick = async () => {
+    const f = encodeURIComponent(b.dataset.f);
+    try {
+      if (b.dataset.a === "dl") location.href = `/api/characters/${f}/download`;
+      if (b.dataset.a === "inst") { await post(`/api/characters/${f}/install`); toast("Spremljeno u igru."); loadChars(); }
+      if (b.dataset.a === "del" && confirm("Obrisati ovog lika iz alata? Lik u igri ostaje.")) { await api(`/api/characters/${f}`, { method: "DELETE" }); loadChars(); }
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+/* ── settings ───────────────────────────────── */
+function renderSettings() {
+  const st = S.status, g = st.game;
+  $("#root").value = g.root || "";
+  $("#roots").innerHTML = g.roots.map(r => `<option value="${r}">`).join("");
+  $("#channel").innerHTML = (g.channels.length ? g.channels : ["LIVE"]).map(c => `<option ${c === g.channel ? "selected" : ""}>${c}</option>`).join("");
+  $("#game-kv").innerHTML = `<dt>Datoteka igre</dt><dd>${g.p4k || "nije pronađena"}</dd><dt>Likovi iz igre</dt><dd>${g.characters || "nije pronađena"}</dd>`;
+  $("#sb-kv").innerHTML = `<dt>Putanja</dt><dd>${st.starbreaker || "nije preuzet"}</dd>`;
+  $("#libs").innerHTML = [["M", "Muške glave"], ["F", "Ženske glave"]].map(([sx, label]) => {
+    const L = st.libraries[sx];
+    const meta = L.ready ? `${L.heads} glava, pripremljeno ${L.built}${L.angles ? "" : ". Pripremi ponovno za bolji rezultat."}` : "Nisu pripremljene. Pripremaju se same pri prvom liku ovog spola.";
+    return `<div class="item"><div><b>${label}</b><div class="meta">${meta}</div></div>
+      <div class="row"><button class="btn" data-build="${sx}">${L.ready ? "Pripremi ponovno" : "Pripremi sada"}</button></div></div>`;
+  }).join("");
+  $$("[data-build]").forEach(b => b.onclick = () => buildLib(b.dataset.build, b));
+}
+async function buildLib(sx, btn) {
+  const log = $("#lib-log"); log.hidden = false; log.textContent = "";
+  $$("[data-build]").forEach(b => b.disabled = true);
+  try {
+    const { job } = await post("/api/library/build", { gender: sx });
+    const j = await poll(job, j => { log.textContent = j.log.join("\n"); log.scrollTop = 1e9; });
+    if (j.state === "error") throw new Error(j.error);
+    toast((sx === "M" ? "Muške" : "Ženske") + " glave su pripremljene.");
+  } catch (e) { toast(e.message, true); }
+  await refresh(); renderSettings();
+}
+$("#save-game").onclick = async () => {
+  try {
+    S.status = await post("/api/settings/game", { root: $("#root").value.trim(), channel: $("#channel").value });
+    toast("Postavke igre spremljene."); await refresh(); renderSettings();
+  } catch (e) { toast(e.message, true); }
+};
+$("#sb-dl").onclick = async () => {
+  $("#sb-dl").disabled = true;
+  try {
+    const { job } = await post("/api/starbreaker/download");
+    const j = await poll(job);
+    if (j.state === "error") throw new Error(j.error);
+    toast("StarBreaker je ažuriran.");
+  } catch (e) { toast(e.message, true); }
+  $("#sb-dl").disabled = false; await refresh(); renderSettings();
+};
+
+refresh().catch(e => toast("Ne mogu dohvatiti stanje: " + e.message, true));
+renderSlots();
+</script>
+</body>
+</html>

@@ -22,6 +22,9 @@ class FitResult:
     predicted: np.ndarray
     eye_photo: tuple | None = None   # measured iris colour
     eye_game: tuple | None = None    # colour written to the character
+    # 50 = as close as the average game head, 100 = landmarks match exactly
+    part_scores: dict | None = None
+    score: float | None = None
 
     @property
     def improvement(self) -> float:

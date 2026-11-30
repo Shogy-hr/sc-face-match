@@ -40,6 +40,9 @@ U kartici **1. Postavljanje** pod **Igra** odaberi mapu igre (`...\Roberts Space
 2. U kartici **1. Postavljanje** odaberi taj lik i klikni **Izgradi knjižnicu glava**. Traje nekoliko minuta.
 3. Ponovi nakon patcha koji doda nove glave (označi *Ponovno izvezi sve glave*). Za drugi spol izgradi zasebnu knjižnicu.
 
+### Novo sučelje
+`start.bat` otvara aplikaciju u pregledniku: **Novi lik** (spol → fotografije → prilagodi → gotov lik), **Moji likovi** i **Postavke**. Glave iz igre pripremaju se same pri prvom liku svakog spola. Staro sučelje: `.venv\Scripts\python -m scfacematch classic`.
+
 ### Svaki put: novi lik
 1. Napravi 3 fotografije: glava ~30° **lijevo**, **ravno**, ~30° **desno**. Dobro svjetlo, neutralan izraz, bez naočala, kosa s lica.
 2. U kartici **2. Napravi lik** učitaj ih, odaberi predložak (tvoj lik s kosom/kožom koju želiš zadržati) i klikni **Napravi lik**.
@@ -86,11 +89,15 @@ Testovi rade bez igre: StarBreaker je simuliran, a "glave" su generirane iz Medi
 | `render.py` | mali renderer (OpenCV), bez GPU-a |
 | `heads.py` | izgradnja knjižnice glava preko StarBreakera |
 | `fit.py` | traženje ≤4 glave po dijelu lica (NNLS na simpleksu) |
-| `app.py` | web sučelje (Gradio) |
+| `web.py` + `static/index.html` | web aplikacija (FastAPI + jedna stranica) |
+| `views.py` | usporedba svake slike s glavama pod istim kutom |
+| `colors.py` | boja očiju sa slike |
+| `app.py` | staro sučelje (Gradio) |
 
 ## Zasluge
 
 - Format `.chf` i izvoz glava: [StarBreaker](https://github.com/diogotr7/StarBreaker) (Diogo Trindade, MIT).
+- Font: [Saira](https://fonts.google.com/specimen/Saira) (SIL Open Font License).
 - Prepoznavanje lica: [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0).
 
 Star Citizen® je zaštitni znak Cloud Imperium Rights LLC. Alat čita datoteke igre samo lokalno, za osobnu upotrebu.

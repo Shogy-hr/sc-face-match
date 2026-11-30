@@ -106,6 +106,12 @@ def _apply_eye_color(template, lms, irises, rgbs, enabled, res, warnings):
     from .chf import EYE_COLOR, SLOT_EYES
     from .colors import iris_color, to_game_eye_color
     res.eye_photo = res.eye_game = None
+    if isinstance(enabled, (tuple, list)):          # colour chosen by the user
+        res.eye_game = tuple(int(v) for v in enabled[:3])
+        if not template.set_color(SLOT_EYES, EYE_COLOR, res.eye_game):
+            warnings.append("Predložak nema postavljenu boju očiju - odaberi je u igri.")
+            res.eye_game = None
+        return
     front = int(np.argmin([g._asymmetry(g.normalize(x)) for x in lms]))
     photo = iris_color(rgbs[front], irises[front])
     if photo is None:

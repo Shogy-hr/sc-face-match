@@ -33,13 +33,18 @@ def main(argv=None):
     m.add_argument("--beard", action="store_true", help="osoba na slikama ima bradu")
     m.add_argument("--no-eye-color", action="store_true", help="ne prenosi boju očiju")
 
+    c = sub.add_parser("classic", help="staro sučelje (Gradio)")
+    c.add_argument("--port", type=int, default=7861)
     sub.add_parser("download-starbreaker", help="preuzmi StarBreaker CLI")
 
     args = ap.parse_args(argv)
     cmd = args.cmd or "app"
 
-    if cmd == "app":
-        from .app import launch
+    if cmd == "classic":
+        from .app import launch as classic
+        classic(port=args.port)
+    elif cmd == "app":
+        from .web import launch
         launch(port=getattr(args, "port", 7860),
                open_browser=not getattr(args, "no_browser", False),
                auto_exit=getattr(args, "auto_exit", False))

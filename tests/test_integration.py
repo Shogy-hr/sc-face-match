@@ -121,3 +121,47 @@ def test_head_parts_with_star_citizen_mesh_names(world):
                      "protos_human_male_face_t1_pu_eyes_1": "eye",
                      "m_lashes_2": "dark"}, drawn
     assert dv is head.vertices
+
+
+def test_web_api_flow(world, monkeypatch, tmp_path):
+    """New web UI backend: status -> analyze 3 photos -> generate -> install."""
+    import io
+    from fastapi.testclient import TestClient
+    from PIL import Image
+    import scfacematch.web as web
+    lib_dir = H.LIBRARY_DIR
+    monkeypatch.setattr(web, "LIBRARY_DIR", lib_dir)
+    monkeypatch.setattr(web, "OUTPUT_DIR", pipeline.OUTPUT_DIR)
+    game_chars = tmp_path / "CustomCharacters"
+    game_chars.mkdir()
+    monkeypatch.setattr(web, "find_templates", lambda: [world["template"]])
+    monkeypatch.setattr(web, "custom_characters_dirs", lambda: [game_chars])
+    monkeypatch.setattr(web, "library_file", lambda g: H.library_path(ChfFile.load(world["template"])))
+    c = TestClient(web.app)
+    st = c.get("/api/status").json()
+    assert st["templates"][0]["gender"] in ("M", "F")
+    meshes = glb_like(world["pool"][5], world["f"])
+    parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
+    files = {}
+    for k, y in (("left", -25), ("front", 0), ("right", 25)):
+        buf = io.BytesIO()
+        Image.fromarray(render(parts, Camera(), y, size=600)).save(buf, "PNG")
+        files[k] = (f"{k}.png", buf.getvalue(), "image/png")
+    a = c.post("/api/analyze?gender=M", files=files)
+    assert a.status_code == 200, a.text
+    a = a.json()
+    assert all(p["found"] for p in a["photos"].values())
+    r = c.post("/api/generate", json={"session": a["session"], "template": str(world["template"]),
+                                      "name": "Web test", "beard": True, "eye": "#336699"}).json()
+    for _ in range(300):
+        j = c.get(f"/api/jobs/{r['job']}").json()
+        if j["state"] != "running":
+            break
+        import time; time.sleep(0.2)
+    assert j["state"] == "done", j["log"][-5:]
+    res = j["result"]
+    assert res["file"].endswith(".chf") and res["groups"] and res["preview"]
+    assert c.post(f"/api/characters/{res['file']}/install").status_code == 200
+    assert (game_chars / res["file"]).exists()
+    assert c.get(f"/api/characters/{res['file']}/download").status_code == 200
+    assert c.get("/").status_code == 200
