@@ -1,0 +1,67 @@
+"""Command line: python -m scfacematch [app|build-library|match|download-starbreaker]"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="scfacematch",
+                                 description="Star Citizen lice iz fotografija")
+    sub = ap.add_subparsers(dest="cmd")
+
+    a = sub.add_parser("app", help="pokreni web sučelje (zadano)")
+    a.add_argument("--port", type=int, default=7860)
+    a.add_argument("--no-browser", action="store_true")
+
+    b = sub.add_parser("build-library", help="izgradi knjižnicu glava iz igre")
+    b.add_argument("--template", required=True, type=Path, help="tvoj izvezeni .chf lik")
+    b.add_argument("--force", action="store_true", help="ponovno izvezi sve glave")
+    b.add_argument("--debug", action="store_true", help="spremi rendere u library/debug")
+
+    m = sub.add_parser("match", help="napravi lik iz fotografija")
+    m.add_argument("--template", required=True, type=Path)
+    m.add_argument("--photos", required=True, nargs="+", type=Path, help="1-3 slike")
+    m.add_argument("--name", default="")
+    m.add_argument("--regularization", type=float, default=0.05)
+    m.add_argument("--symmetric", action="store_true")
+    m.add_argument("--swap-lr", action="store_true")
+    m.add_argument("--mode", choices=["det", "geo"], default="det")
+
+    sub.add_parser("download-starbreaker", help="preuzmi StarBreaker CLI")
+
+    args = ap.parse_args(argv)
+    cmd = args.cmd or "app"
+
+    if cmd == "app":
+        from .app import launch
+        launch(port=getattr(args, "port", 7860),
+               open_browser=not getattr(args, "no_browser", False))
+    elif cmd == "download-starbreaker":
+        from .starbreaker import download_latest
+        print("StarBreaker:", download_latest())
+    elif cmd == "build-library":
+        from .heads import build_library
+        build_library(args.template, force=args.force, debug=args.debug)
+    elif cmd == "match":
+        from .chf import ChfFile
+        from .heads import Library, library_path
+        from .pipeline import match
+        lib_path = library_path(ChfFile.load(args.template))
+        if not lib_path.exists():
+            sys.exit("Knjižnica glava ne postoji - prvo pokreni build-library s ovim predloškom.")
+        res = match([str(p) for p in args.photos], args.template, Library.load(lib_path),
+                    name=args.name, regularization=args.regularization,
+                    symmetric=args.symmetric, swap_lr=args.swap_lr, mode=args.mode)
+        for w in res.warnings:
+            print("UPOZORENJE:", w)
+        print(f"Spremljeno: {res.chf_path}")
+        print(f"Bolje od najbliže pojedinačne glave za {res.fit.improvement:.0f}%")
+        for part, w in res.fit.parts.items():
+            print(f"  {part:13s} " + ", ".join(f"glava {h}: {x * 100:.0f}%"
+                                               for h, x in sorted(w.items(), key=lambda t: -t[1])))
+
+
+if __name__ == "__main__":
+    main()

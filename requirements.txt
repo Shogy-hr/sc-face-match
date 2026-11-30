@@ -1,0 +1,8 @@
+mediapipe>=0.10.14
+opencv-python-headless>=4.8
+numpy>=1.24
+scipy>=1.10
+trimesh>=4.0
+zstandard>=0.21
+pillow>=10.0
+gradio>=4.40

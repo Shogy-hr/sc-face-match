@@ -1,0 +1,78 @@
+# SC Face Match
+
+Iz 1–3 fotografije tvoje glave alat složi **najbliže moguće lice u Star Citizen DNA sustavu** i spremi ga kao `.chf` lik koji igra učitava.
+
+> Neslužbeni fan alat, nije povezan s Cloud Imperium Games. Radi lokalno na tvom računalu – fotografije nigdje ne odlaze.
+
+## Kako radi
+
+Star Citizen lice ne modelira slobodno: za svaki od 13 dijelova lica (obrve, oči, nos, uši, obrazi, usta, čeljust, čelo, vrat) miješa do **4 glave** iz DNA bazena skeniranih glava. Alat:
+
+1. iz tvoje instalacije igre izveze svaku DNA glavu (preko [StarBreaker](https://github.com/diogotr7/StarBreaker)), renderira je iz tri kuta i na njoj prepozna 468 točaka lica ([MediaPipe](https://ai.google.dev/edge/mediapipe));
+2. iste točke prepozna na tvojim fotografijama (lijevo / sprijeda / desno) i spoji ih u jedan 3D oblik;
+3. za svaki dio lica traži kombinaciju do 4 glave koja najbolje odgovara;
+4. zapiše rezultat u kopiju tvog izvezenog lika – **kosa, boja kože, oči i ostalo ostaju kakvi jesu**, mijenja se samo DNA.
+
+Rezultat je najbliži mogući *unutar onoga što igra dopušta* – ne 1:1 kopija. Kad CIG doda nove glave, ponovno izgradi knjižnicu i rezultati se poboljšaju.
+
+## Instalacija (Windows)
+
+1. Instaliraj [Python 3.12](https://www.python.org/downloads/) (označi *Add python.exe to PATH*).
+2. Preuzmi ovaj repozitorij (zeleni gumb **Code → Download ZIP**, ili `git clone`) i raspakiraj.
+3. Dvoklik na **`install.bat`** – napravi okruženje, instalira pakete i preuzme StarBreaker.
+4. Dvoklik na **`start.bat`** – otvori se sučelje u pregledniku (`http://127.0.0.1:7860`).
+
+Ažuriranje: `update.bat` (ako si koristio `git clone`) ili ponovno preuzmi ZIP.
+
+## Korištenje
+
+### Jednom: knjižnica glava
+1. U igri otvori character creator, napravi lik **bez kose i brade** željenog spola i **izvezi ga** (završi u `StarCitizen\LIVE\user\client\0\CustomCharacters`).
+2. U kartici **1. Postavljanje** odaberi taj lik i klikni **Izgradi knjižnicu glava**. Traje nekoliko minuta.
+3. Ponovi nakon patcha koji doda nove glave (označi *Ponovno izvezi sve glave*). Za drugi spol izgradi zasebnu knjižnicu.
+
+### Svaki put: novi lik
+1. Napravi 3 fotografije: glava ~30° **lijevo**, **ravno**, ~30° **desno**. Dobro svjetlo, neutralan izraz, bez naočala, kosa s lica.
+2. U kartici **2. Napravi lik** učitaj ih, odaberi predložak (tvoj lik s kosom/kožom koju želiš zadržati) i klikni **Napravi lik**.
+3. Pogledaj pregled, pa **Kopiraj u Star Citizen** i učitaj lik u character creatoru.
+
+Ako lice izgleda zrcaljeno, u *Naprednom* uključi **Zamijeni lijevo/desno**. *Glatkoća* drži dijelove lica bliže istim glavama (prirodnije, manje precizno).
+
+## Naredbeni redak
+
+```
+.venv\Scripts\python -m scfacematch build-library --template moj_lik.chf
+.venv\Scripts\python -m scfacematch match --template moj_lik.chf --photos l.jpg s.jpg d.jpg --name "Pilot"
+```
+
+## Rješavanje problema
+
+- **"StarBreaker nije pronađen"** – klikni *Preuzmi StarBreaker* ili ga ručno preuzmi s [releases](https://github.com/diogotr7/StarBreaker/releases) i upiši putanju u *Postavke*.
+- **"Na renderu glave nije pronađeno lice"** – izgradi knjižnicu s uključenim *Spremi debug slike* i pošalji slike iz `library/debug` zajedno sa zapisom.
+- **Patch je promijenio format** – ažuriraj StarBreaker (*Preuzmi StarBreaker*) i ovaj alat.
+
+## Za developere
+
+```
+pip install -r requirements.txt pytest scikit-image
+pytest
+```
+
+Testovi rade bez igre: StarBreaker je simuliran, a "glave" su generirane iz MediaPipe kanonskog modela lica.
+
+| Modul | Što radi |
+|---|---|
+| `chf.py` | čita i mijenja DNA blok u `.chf` (ostatak datoteke ostaje bajt-po-bajt isti) |
+| `landmarks.py` | MediaPipe Face Mesh, 468 točaka |
+| `geometry.py` | regije lica, poravnanje, spajanje više kutova |
+| `render.py` | mali renderer (OpenCV), bez GPU-a |
+| `heads.py` | izgradnja knjižnice glava preko StarBreakera |
+| `fit.py` | traženje ≤4 glave po dijelu lica (NNLS na simpleksu) |
+| `app.py` | web sučelje (Gradio) |
+
+## Zasluge
+
+- Format `.chf` i izvoz glava: [StarBreaker](https://github.com/diogotr7/StarBreaker) (Diogo Trindade, MIT).
+- Prepoznavanje lica: [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0).
+
+Star Citizen® je zaštitni znak Cloud Imperium Rights LLC. Alat čita datoteke igre samo lokalno, za osobnu upotrebu.

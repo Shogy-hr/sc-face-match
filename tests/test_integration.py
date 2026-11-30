@@ -1,0 +1,91 @@
+"""Full flow with StarBreaker mocked: template .chf -> library -> photos -> .chf."""
+import numpy as np
+import pytest
+import trimesh
+from PIL import Image
+
+pytest.importorskip("mediapipe")
+
+from scfacematch import heads as H, pipeline, starbreaker
+from scfacematch.chf import ChfFile
+from scfacematch.render import render, Camera, Part
+from synth import head_pool, blend, glb_like, make_chf
+
+K = 12
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    tmp = tmp_path_factory.mktemp("w")
+    pool, f, masks = head_pool(k=K, seed=5, strength=0.5)
+    calls = []
+
+    def fake_to_glb(chf, out, exe=None, timeout=600):
+        c = ChfFile.load(chf)
+        weights = {p: c.dna.weights(p) for p in c.dna.part_names if p in masks}
+        if any(h >= K for w in weights.values() for h in w):
+            raise starbreaker.StarBreakerError("HeadIdOutOfRange")
+        calls.append(chf)
+        meshes = glb_like(blend(pool, masks, weights), f)
+        scene = trimesh.Scene()
+        for m in meshes:
+            tm = trimesh.Trimesh(m.vertices, m.faces, process=False)
+            n = len(tm.faces)
+            tm.visual.face_colors = np.tile([200, 150, 130, 255], (n, 1))
+            scene.add_geometry(tm, node_name=m.name.split("|")[1], geom_name=m.name.split("|")[1])
+        scene.export(out)
+        return out
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(starbreaker, "to_glb", fake_to_glb)
+    mp.setattr(H, "LIBRARY_DIR", tmp / "library")
+    mp.setattr(pipeline, "OUTPUT_DIR", tmp / "output")
+    template = tmp / "template.chf"
+    template.write_bytes(make_chf(head=0))
+    yield dict(tmp=tmp, pool=pool, f=f, masks=masks, template=template, calls=calls)
+    mp.undo()
+
+
+def test_build_library(world):
+    path = H.build_library(world["template"], log=print)
+    lib = H.Library.load(path)
+    assert lib.head_ids == list(range(K))
+    assert lib.det.shape == (K, 468, 3) and lib.geo.shape == (K, 468, 3)
+    assert lib.meta["forward"] == [0, 0, 1]
+    world["lib"] = lib
+
+
+def test_match_writes_valid_chf(world):
+    lib = world["lib"]
+    target_head = 7
+    meshes = glb_like(world["pool"][target_head], world["f"])
+    parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
+    photos = [render(parts, Camera(), y, size=720) for y in (-22, 1, 24)]
+    res = pipeline.match(photos, world["template"], lib, name="Test Pilot")
+    assert res.chf_path.exists() and res.chf_path.stat().st_size == 4096
+    out = ChfFile.load(res.chf_path)
+    assert res.fit.best_single_head == target_head
+    tops = [max(out.dna.weights(p), key=out.dna.weights(p).get) for p in out.dna.part_names]
+    assert sum(t == target_head for t in tops) >= len(tops) - 2
+    # untouched template bytes outside the DNA
+    t = ChfFile.load(world["template"])
+    assert bytes(out.payload)[-100:] == bytes(t.payload)[-100:]
+    # preview goes through (mocked) StarBreaker
+    imgs = H.render_chf_preview(res.chf_path, lib)
+    assert len(imgs) == 2 and imgs[0].shape == (480, 480, 3)
+
+
+def test_app_functions(world, monkeypatch):
+    import scfacematch.app as app
+    lib = world["lib"]
+    monkeypatch.setattr(app, "library_path", lambda t: H.library_path(t))
+    meshes = glb_like(world["pool"][3], world["f"])
+    parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
+    l, c, r = (render(parts, Camera(), y, size=600) for y in (-25, 0, 25))
+    out = app.do_match(l, c, r, None, str(world["template"]), "UI test", 0.05, False, False,
+                       "det", True)
+    md, overlays, preview, heads_g, file_path, state = out
+    assert "Gotovo" in md and len(overlays) == 3 and len(preview) == 2 and heads_g
+    assert file_path.endswith(".chf")
+    ui = app.build_ui()
+    assert ui is not None

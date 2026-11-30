@@ -1,0 +1,2 @@
+canonical_face_model.obj is from MediaPipe (https://github.com/google-ai-edge/mediapipe),
+Apache License 2.0. Used only by the tests to generate synthetic heads.
