@@ -25,6 +25,7 @@ class FitResult:
     # 50 = as close as the average game head, 100 = landmarks match exactly
     part_scores: dict | None = None
     score: float | None = None
+    refine_gain: float | None = None  # how much fine-tuning reduced the difference
 
     @property
     def improvement(self) -> float:

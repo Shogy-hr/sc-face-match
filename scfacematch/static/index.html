@@ -326,7 +326,7 @@ td:first-child { color: var(--dim); width: 38%; }
             <div><b>Dobro svjetlo</b>Ravnomjerno sprijeda, bez jakih sjena.</div>
             <div><b>Neutralan izraz</b>Usta zatvorena, bez smiješka.</div>
             <div><b>Bez naočala</b>I kosa maknuta s čela i očiju.</div>
-            <div><b>Oko 30°</b>Za bočne slike glava, ne kamera.</div>
+            <div><b>Oko 30°, ne profil</b>Za bočne slike okreni glavu oko 30°. Čisti profil se ne može koristiti.</div>
           </div>
           <p class="help" style="margin-top:12px">Dovoljna je i jedna slika sprijeda, ali s tri je rezultat puno točniji. Redoslijed nije bitan, alat sam prepozna kut.</p>
           <div class="notes" id="photo-notes"></div>
@@ -361,7 +361,7 @@ td:first-child { color: var(--dim); width: 38%; }
             </div>
             <div class="field">
               <label for="smooth">Kako složiti lice</label>
-              <input type="range" id="smooth" min="0" max="30" value="5">
+              <input type="range" id="smooth" min="0" max="30" value="4">
               <div class="range-ends"><span>Preciznije</span><span>Prirodnije</span></div>
             </div>
             <div class="field">
@@ -374,6 +374,7 @@ td:first-child { color: var(--dim); width: 38%; }
                   <label class="check"><input type="checkbox" id="sym"> Simetrično lice</label>
                   <label class="check"><input type="checkbox" id="swap"> Zamijeni lijevu i desnu stranu (ako lik izgleda zrcaljeno)</label>
                   <label class="check"><input type="checkbox" id="prev" checked> Napravi pregled lika (nekoliko sekundi)</label>
+                  <label class="check"><input type="checkbox" id="refine"> Fino podešavanje (eksperimentalno, 3-5 minuta; prvi put još par minuta)</label>
                 </div>
               </details>
             </div>
@@ -569,7 +570,10 @@ function renderSlots() {
       el.innerHTML = `<div class="empty">${headIcon(turn)}<b>${SLOTS[k][0]}</b><span>${SLOTS[k][1]}</span><span>Klikni ili povuci sliku ovdje</span></div><input type="file" accept="image/*" aria-label="${SLOTS[k][0]}">`;
     } else {
       const src = a && a.image ? a.image : f.url;
-      const tag = a ? (a.found ? `<span class="dot ok"></span>Lice pronađeno, kut ${a.angle > 0 ? "+" : ""}${a.angle}°` : `<span class="dot bad"></span>${a.message}`) : `${SLOTS[k][0]}`;
+      const tag = !a ? `${SLOTS[k][0]}`
+        : !a.found ? `<span class="dot bad"></span>${a.message}`
+        : a.usable === false ? `<span class="dot warn"></span>${a.message}`
+        : `<span class="dot ok"></span>Lice pronađeno, kut ${a.angle > 0 ? "+" : ""}${a.angle}°`;
       el.innerHTML = `<img src="${src}" alt="${SLOTS[k][0]}"><button class="x" aria-label="Ukloni sliku">✕</button><div class="tag">${tag}</div><input type="file" accept="image/*" aria-label="Zamijeni sliku">`;
       $(".x", el).onclick = e => { e.preventDefault(); e.stopPropagation(); delete S.files[k]; S.analysis = null; renderSlots(); };
     }
@@ -595,7 +599,7 @@ $("#analyze").onclick = async () => {
     S.session = S.analysis.session;
     renderSlots();
     $("#photo-notes").innerHTML = S.analysis.tips.map(t => `<div class="note">${t}</div>`).join("");
-    const found = Object.values(S.analysis.photos).filter(p => p.found).length;
+    const found = Object.values(S.analysis.photos).filter(p => p.found && p.usable !== false).length;
     if (found) { prepareAdjust(); setTimeout(() => goStep(3), 900); }
   } catch (e) {
     $("#photo-notes").innerHTML = `<div class="note bad">${e.message}</div>`;
@@ -611,9 +615,10 @@ function prepareAdjust() {
   S.template = S.template && list.some(t => t.path === S.template) ? S.template : list[0].path;
   $("#chars").innerHTML = list.map(t => `<button class="char" data-p="${encodeURIComponent(t.path)}" aria-pressed="${t.path === S.template}">${t.name}<span>${t.generated ? "Napravio ovaj alat" : "Spremljen " + t.modified}</span></button>`).join("");
   $$(".char").forEach(b => b.onclick = () => { S.template = decodeURIComponent(b.dataset.p); $$(".char").forEach(x => x.setAttribute("aria-pressed", x === b)); });
-  const p = S.analysis.photos, key = p.front && p.front.found ? "front" : Object.keys(p).find(k => p[k].found);
+  const p = S.analysis.photos, ok = k => p[k] && p[k].found && p[k].usable !== false;
+  const key = ok("front") ? "front" : Object.keys(p).find(ok);
   $("#face-front").src = p[key].image;
-  $("#angles").textContent = "Kutovi slika: " + Object.entries(p).filter(([, v]) => v.found).map(([k, v]) => `${SLOTS[k][0].toLowerCase()} ${v.angle > 0 ? "+" : ""}${v.angle}°`).join(", ");
+  $("#angles").textContent = "Kutovi slika: " + Object.entries(p).filter(([k]) => ok(k)).map(([k, v]) => `${SLOTS[k][0].toLowerCase()} ${v.angle > 0 ? "+" : ""}${v.angle}°`).join(", ");
   const eye = S.analysis.eye;
   if (eye) {
     $("#eye-color").value = eye.game;
@@ -634,14 +639,23 @@ $("#generate").onclick = async () => {
     const { job } = await post("/api/generate", {
       session: S.session, template: S.template, name: $("#cname").value || "Moj lik",
       beard: S.beard, eye: $("#eye-keep").checked ? "off" : $("#eye-color").value,
-      smooth: +$("#smooth").value / 100, symmetric: $("#sym").checked, swap_lr: $("#swap").checked,
-      preview: $("#prev").checked });
+      // 0..30 on the slider -> 0..3 smoothness; the effect is visible from ~0.3 up
+      smooth: 3 * Math.pow(+$("#smooth").value / 30, 2), symmetric: $("#sym").checked, swap_lr: $("#swap").checked,
+      preview: $("#prev").checked, refine: $("#refine").checked });
     const j = await poll(job, j => {
       $("#work-log").textContent = j.log.join("\n"); $("#work-log").scrollTop = 1e9;
       const p = j.progress || {};
       if (p.stage === "library" || p.stage === "upgrade") {
         $("#work-title").textContent = p.stage === "upgrade" ? "Nadograđujem pripremljene glave" : "Pripremam glave iz igre";
         $("#work-text").textContent = (p.stage === "upgrade" ? "Samo jednom, nakon ažuriranja alata." : "Samo prvi put za ovaj spol.") + ` Glava ${p.done} od oko ${p.total}.`;
+        $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%";
+      } else if (p.stage === "blendmodel") {
+        $("#work-title").textContent = "Učim kako igra miješa dijelove lica";
+        $("#work-text").textContent = `Samo jednom za ovaj spol. Korak ${p.done} od ${p.total}.`;
+        $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / Math.max(1, p.total)) + "%";
+      } else if (p.stage === "refine") {
+        $("#work-title").textContent = "Fino podešavam lice";
+        $("#work-text").textContent = `Pokušaj ${p.done} od najviše ${p.total}. Razlika do sad smanjena za ${p.gain}%.`;
         $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%";
       } else if (p.stage === "preview") {
         $("#work-title").textContent = "Slažem lik kao u igri"; $("#work-text").textContent = "Još nekoliko sekundi.";
@@ -671,6 +685,7 @@ function showResult(r) {
   $("#ring").style.strokeDashoffset = 377 * (1 - sc / 100);
   $("#bars").innerHTML = r.groups.map(g => `<div><span>${g.label}</span><span class="t"><i style="width:${g.score}%"></i></span><span>${g.score}%</span></div>`).join("");
   const notes = [...r.warnings];
+  if (r.refine_gain != null) notes.unshift(`Fino podešavanje smanjilo je razliku prema slikama za ${r.refine_gain}%.`);
   if (r.eye.game) notes.unshift(`Boja očiju upisana u lika: <span class="swatch" style="display:inline-block;width:16px;height:16px;vertical-align:-3px;background:${r.eye.game}"></span> ${r.eye.game}`);
   $("#result-notes").innerHTML = notes.map(n => `<div class="note" style="border-color:var(--scan);background:var(--scan-soft)">${n}</div>`).join("");
   $("#parts").innerHTML = r.parts.map(p => `<tr><td>${p.part}</td><td>${p.heads.map(h => `glava ${h.head} (${h.share}%)`).join(", ")}</td></tr>`).join("");

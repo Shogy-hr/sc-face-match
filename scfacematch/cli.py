@@ -41,6 +41,7 @@ def main(argv=None):
     t.add_argument("--female", action="store_true")
     t.add_argument("--heads", type=int, default=8)
     t.add_argument("--blends", type=int, default=4)
+    t.add_argument("--refine", action="store_true", help="usporedi i fino podešavanje (sporo)")
 
     args = ap.parse_args(argv)
     cmd = args.cmd or "app"
@@ -64,7 +65,7 @@ def main(argv=None):
             if tpl is None:
                 sys.exit("Nema izvezenog lika tog spola u igri.")
         print("Predložak:", tpl)
-        run(tpl, n_pure=args.heads, n_blend=args.blends)
+        run(tpl, n_pure=args.heads, n_blend=args.blends, refine=args.refine)
     elif cmd == "download-starbreaker":
         from .starbreaker import download_latest
         print("StarBreaker:", download_latest())

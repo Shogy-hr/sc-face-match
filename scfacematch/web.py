@@ -271,9 +271,14 @@ async def analyze(gender: str = "M", left: UploadFile | None = File(None),
     if not sess["lms"]:
         raise HTTPException(400, "Ni na jednoj slici nije pronađeno lice.")
     # angles: against the library when there is one, else relative to the front
+    from .views import MAX_USABLE_YAW
     angles = _angles(sess, gender)
     for key, a in angles.items():
         out[key]["angle"] = round(a)
+        if abs(a) >= MAX_USABLE_YAW:
+            out[key]["usable"] = False
+            out[key]["message"] = ("Skoro čisti profil - ova slika se neće koristiti. "
+                                   "Okreni glavu oko 30°.")
     # eye colour from the most frontal photo
     keys = list(sess["lms"])
     fk = min(keys, key=lambda k: g._asymmetry(g.normalize(sess["lms"][k])))
@@ -284,8 +289,9 @@ async def analyze(gender: str = "M", left: UploadFile | None = File(None),
         tips.append("S tri slike (lijevo, sprijeda, desno) rezultat je puno točniji.")
     if angles and len(keys) > 1 and max(abs(a) for a in angles.values()) < 10:
         tips.append("Sve slike su gotovo ravno. Za bočne slike okreni glavu oko 30°.")
-    if angles and max(abs(a) for a in angles.values()) > 65:
-        tips.append("Jedna slika je skoro čisti profil. Najbolje je oko 30°.")
+    usable = [k for k, a in angles.items() if abs(a) < MAX_USABLE_YAW]
+    if not usable:
+        tips.append("Sve slike su skoro čisti profil. Dodaj sliku sprijeda.")
     SESSIONS[sid] = sess
     return {"session": sid, "photos": out, "eye": eye_info, "tips": tips}
 
@@ -316,6 +322,7 @@ class GenerateReq(BaseModel):
     symmetric: bool = False
     swap_lr: bool = False
     preview: bool = True
+    refine: bool = False       # experimental analysis-by-synthesis fine-tuning
 
 
 def _generate_job(job, log, req: GenerateReq):
@@ -358,10 +365,19 @@ def _generate_job(job, log, req: GenerateReq):
     else:
         h = eye.lstrip("#")
         eye_opt = tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+    model = None
+    if req.refine:
+        model = ensure_blend_model(Path(req.template), lib, job, log)
+        job["progress"] = {"stage": "fit"}
     log("Tražim najbližu kombinaciju glava ...")
+
+    def refine_prog(n, total, ratio):
+        job["progress"] = {"stage": "refine", "done": n, "total": total,
+                           "gain": round(100 * (1 - ratio))}
     res = match([sess["photos"][k] for k in order], Path(req.template), lib, name=req.name,
                 regularization=req.smooth, symmetric=req.symmetric, swap_lr=req.swap_lr,
-                mode="views", beard=req.beard, eye_color=eye_opt)
+                mode="views", beard=req.beard, eye_color=eye_opt, blend_model=model,
+                refine_evals=140 if model else 0, progress=refine_prog, log=log)
     fit = res.fit
     preview = []
     if req.preview:
@@ -388,8 +404,32 @@ def _generate_job(job, log, req: GenerateReq):
         "eye": {"photo": hex_of(fit.eye_photo) if fit.eye_photo else None,
                 "game": hex_of(fit.eye_game) if fit.eye_game else None},
         "preview": preview, "photo": img_url(sess["photos"][front_key], 640),
+        "refine_gain": round(100 * fit.refine_gain) if fit.refine_gain is not None else None,
         "warnings": res.warnings,
     }
+
+
+def ensure_blend_model(template: Path, lib, job, log):
+    """Load the learned blend model, building it (StarBreaker exports) if needed."""
+    from . import blendmodel
+    from .heads import load_glb
+    tpl = ChfFile.load(template)
+    path = blendmodel.model_path(tpl)
+    if path.exists():
+        m = blendmodel.BlendModel.load(path)
+        if m.head_ids == lib.head_ids:
+            return m
+    log("Jednom za ovaj spol: učim kako igra miješa dijelove lica (par minuta) ...")
+    job["progress"] = {"stage": "blendmodel", "done": 0, "total": 1}
+
+    def prog(done, total):
+        job["progress"] = {"stage": "blendmodel", "done": done, "total": total}
+    if not starbreaker.find_exe():
+        starbreaker.download_latest(log=log)
+    m = blendmodel.build(template, lib, lambda c: starbreaker.to_glb(c, c.with_suffix(".glb")),
+                         load_glb, log=log, progress=prog)
+    m.save(path)
+    return m
 
 
 @app.post("/api/generate")

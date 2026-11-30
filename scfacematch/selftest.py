@@ -42,7 +42,20 @@ def _photos(meshes, lib, lm, rng):
     return out, yaws
 
 
+_MODEL = {}
+
+
 def _fit(mode, lms, lib, part_names):
+    if mode == "refine":
+        from .refine import Evaluator, candidates_for, refine
+        from .views import AngleBank, fit_views
+        bank = AngleBank(lib.views, lib.view_yaws)
+        p2 = [x[:, :2] for x in lms]
+        res, yaws = fit_views(p2, bank, lib.head_ids, part_names)
+        ev = Evaluator(_MODEL["m"], lib, p2, yaws, _MODEL["lm"])
+        res.parts, _, _ = refine(ev, res.parts, candidates_for(lib, p2, yaws, res.parts),
+                                 max_evals=80, log=lambda *_: None)
+        return res
     from . import geometry as g
     from .fit import fit
     from .views import AngleBank, fit_views
@@ -53,7 +66,7 @@ def _fit(mode, lms, lib, part_names):
     return fit(g.fuse_views(lms), lib.det, lib.head_ids, part_names)
 
 
-def run(template: Path, n_pure=8, n_blend=4, seed=1, log=print) -> str:
+def run(template: Path, n_pure=8, n_blend=4, seed=1, log=print, refine=False) -> str:
     from .starbreaker import StarBreakerError, find_exe, to_glb
     rng = random.Random(seed)
     tpl = ChfFile.load(template)
@@ -63,7 +76,13 @@ def run(template: Path, n_pure=8, n_blend=4, seed=1, log=print) -> str:
     work = LIBRARY_DIR / "work" / active_channel() / f"{tpl.dna.gender_hash:08x}"
     lm = Landmarker()
     parts = tpl.dna.part_names
-    modes = ["views", "det"]
+    if refine:
+        from . import blendmodel
+        from .web import ensure_blend_model
+        _MODEL["m"] = ensure_blend_model(template, lib, {}, log)
+        _MODEL["lm"] = lm
+        log(f"Model miješanja: odstupanje od igre {_MODEL['m'].blend_check:.0%}")
+    modes = ["views", "det"] + (["refine"] if refine else [])
     pure = {m: [] for m in modes}
     best = {m: 0 for m in modes}
     t0 = time.time()
@@ -73,12 +92,13 @@ def run(template: Path, n_pure=8, n_blend=4, seed=1, log=print) -> str:
         lms, _ = _photos(load_glb(work / f"head_{h:03d}.glb"), lib, lm, rng)
         if len(lms) < 2:
             continue
-        for m in modes:
+        for m in [x for x in modes if x != "refine"]:
             r = _fit(m, lms, lib, parts)
             tops = [max(w, key=w.get) for w in r.parts.values()]
             pure[m].append(sum(t == h for t in tops) / len(tops))
             best[m] += r.best_single_head == h
         log(f"  čista glava {h}: views {pure['views'][-1]:.0%}, det {pure['det'][-1]:.0%}")
+    pure.pop("refine", None)
 
     blend = {m: [] for m in modes}
     if n_blend and find_exe():
@@ -106,14 +126,15 @@ def run(template: Path, n_pure=8, n_blend=4, seed=1, log=print) -> str:
                 r = _fit(m, lms, lib, parts)
                 hit = [max(r.parts[p], key=r.parts[p].get) == truth[p] for p in parts if p in r.parts]
                 blend[m].append(float(np.mean(hit)))
-            log(f"  mješavina {i}: views {blend['views'][-1]:.0%}, det {blend['det'][-1]:.0%}")
+            log(f"  mješavina {i}: " + ", ".join(f"{m} {blend[m][-1]:.0%}" for m in modes))
 
     lines = ["", "REZULTAT PROVJERE TOČNOSTI",
              f"glava u knjižnici: {len(lib.head_ids)}, trajanje {time.time() - t0:.0f} s"]
     for m in modes:
-        lines.append(f"  {m:5s}  čiste glave: {np.mean(pure[m]) if pure[m] else 0:.0%} dijelova točno, "
-                     f"najbliža glava točna {best[m]}/{len(pure[m])}"
-                     + (f"; mješavine: {np.mean(blend[m]):.0%} glavnih glava točno" if blend[m] else ""))
+        head = (f"čiste glave: {np.mean(pure[m]):.0%} dijelova točno, najbliža glava točna "
+                f"{best[m]}/{len(pure[m])}; ") if m in pure and pure[m] else ""
+        lines.append(f"  {m:6s} {head}"
+                     + (f"mješavine: {np.mean(blend[m]):.0%} glavnih glava točno" if blend[m] else ""))
     report = "\n".join(lines)
     log(report)
     out = ROOT / "logs" / "selftest.txt"

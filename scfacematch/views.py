@@ -13,6 +13,9 @@ from . import geometry as g
 from .fit import FitResult, _predict, _simplex_ls
 
 STABLE = g.STABLE
+# Photos estimated at or beyond this angle are near-profiles: the landmarker
+# invents the hidden half of the face there, so they are left out of the fit.
+MAX_USABLE_YAW = 56.0
 
 
 def norm2d(x: np.ndarray) -> np.ndarray:

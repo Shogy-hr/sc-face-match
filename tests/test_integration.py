@@ -137,6 +137,9 @@ def test_web_api_flow(world, monkeypatch, tmp_path):
     monkeypatch.setattr(web, "find_templates", lambda: [world["template"]])
     monkeypatch.setattr(web, "custom_characters_dirs", lambda: [game_chars])
     monkeypatch.setattr(web, "library_file", lambda g: H.library_path(ChfFile.load(world["template"])))
+    from scfacematch import blendmodel
+    monkeypatch.setattr(blendmodel, "LIBRARY_DIR", H.LIBRARY_DIR)
+    monkeypatch.setattr(starbreaker, "find_exe", lambda: "starbreaker.exe")
     c = TestClient(web.app)
     st = c.get("/api/status").json()
     assert st["templates"][0]["gender"] in ("M", "F")
@@ -152,7 +155,8 @@ def test_web_api_flow(world, monkeypatch, tmp_path):
     a = a.json()
     assert all(p["found"] for p in a["photos"].values())
     r = c.post("/api/generate", json={"session": a["session"], "template": str(world["template"]),
-                                      "name": "Web test", "beard": True, "eye": "#336699"}).json()
+                                      "name": "Web test", "beard": True, "eye": "#336699",
+                                      "refine": True}).json()
     for _ in range(300):
         j = c.get(f"/api/jobs/{r['job']}").json()
         if j["state"] != "running":
@@ -161,6 +165,7 @@ def test_web_api_flow(world, monkeypatch, tmp_path):
     assert j["state"] == "done", j["log"][-5:]
     res = j["result"]
     assert res["file"].endswith(".chf") and res["groups"] and res["preview"]
+    assert res["refine_gain"] is not None
     assert c.post(f"/api/characters/{res['file']}/install").status_code == 200
     assert (game_chars / res["file"]).exists()
     assert c.get(f"/api/characters/{res['file']}/download").status_code == 200
@@ -215,3 +220,32 @@ def test_web_exit_rules(monkeypatch):
     assert not web.should_exit(105.5, True)           # never while working
     web._last_ping["t"] = 103.0                       # reload / other tab pinged
     assert not web.should_exit(106, False)
+
+
+def test_blend_model_and_refine(world, monkeypatch):
+    """Learn how the (fake) game blends parts; predict a new blend; fine-tune."""
+    from scfacematch import blendmodel
+    from scfacematch.refine import Evaluator, candidates_for, refine
+    from scfacematch.views import AngleBank, fit_views
+    monkeypatch.setattr(blendmodel, "LIBRARY_DIR", H.LIBRARY_DIR)
+    lib = world["lib"]
+    to_glb = starbreaker.to_glb       # the fake from the fixture
+    m = blendmodel.build(world["template"], lib, lambda c: to_glb(c, c.with_suffix(".glb")),
+                         H.load_glb, log=print)
+    assert m.blend_check < 0.3, m.blend_check
+    p = blendmodel.model_path(ChfFile.load(world["template"]))
+    m.save(p)
+    m2 = blendmodel.BlendModel.load(p)
+    w = {q: {1: 0.5, 6: 0.5} for q in m2.part_names}
+    assert m2.predict(w).shape == m.verts.shape[1:]
+    # fine-tune from a deliberately wrong start: should reduce the photo error
+    meshes = glb_like(world["pool"][6], world["f"])
+    parts = [Part(x.vertices, x.faces, "eye" if "eye" in x.name else "skin") for x in meshes]
+    from scfacematch.landmarks import Landmarker
+    lm = Landmarker()
+    photos = [lm.detect(render(parts, Camera(), y, size=700))[:, :2] for y in (-20, 0, 20)]
+    yaws = [AngleBank(lib.views, lib.view_yaws).estimate_yaw(x) for x in photos]
+    start = {q: {2: 1.0} for q in m2.part_names}
+    ev = Evaluator(m2, lib, photos, yaws, lm)
+    best, e0, e1 = refine(ev, start, candidates_for(lib, photos, yaws, start), max_evals=40)
+    assert e1 < e0

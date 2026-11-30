@@ -59,7 +59,8 @@ def photo_landmarks(images, warnings: list[str]):
 def match(images, template_path: Path, lib: Library, name: str = "",
           regularization: float = 0.05, symmetric: bool = False,
           swap_lr: bool = False, mode: str = "views", beard: bool = False,
-          eye_color: bool = True) -> MatchResult:
+          eye_color: bool = True, blend_model=None, refine_evals: int = 0,
+          progress=None, log=print) -> MatchResult:
     warnings: list[str] = []
     lms, overlays, used, irises, rgbs = photo_landmarks(images, warnings)
     fused = g.fuse_views(lms)
@@ -77,11 +78,27 @@ def match(images, template_path: Path, lib: Library, name: str = "",
                         "(brzo je, glave su već izvezene). Sad koristim način 'det'.")
         mode = "det"
     if mode == "views":
-        from .views import AngleBank, fit_views
-        res, yaws = fit_views([x[:, :2] for x in lms], AngleBank(lib.views, lib.view_yaws),
+        from .views import MAX_USABLE_YAW, AngleBank, fit_views
+        bank = AngleBank(lib.views, lib.view_yaws)
+        est = [bank.estimate_yaw(x[:, :2]) for x in lms]
+        keep = [i for i, y in enumerate(est) if abs(y) < MAX_USABLE_YAW]
+        if not keep:
+            raise NoFaceFound("Sve slike su skoro čisti profil. Treba barem jedna slika "
+                              "sprijeda (najbolje i dvije okrenute oko 30°).")
+        if len(keep) < len(lms):
+            warnings.append(f"{len(lms) - len(keep)} slika je skoro čisti profil i nije korištena "
+                            "(na profilu detektor izmišlja skrivenu polovicu lica). "
+                            "Za bočne slike okreni glavu oko 30°.")
+            lms = [lms[i] for i in keep]
+            irises = [irises[i] for i in keep]
+            rgbs = [rgbs[i] for i in keep]
+        res, yaws = fit_views([x[:, :2] for x in lms], bank,
                               lib.head_ids, template.dna.part_names,
                               regularization=regularization, swap_lr=swap_lr,
                               symmetric=symmetric, beard=beard)
+        if blend_model is not None and refine_evals > 0:
+            _refine(res, blend_model, lib, [x[:, :2] for x in lms], yaws, beard, symmetric,
+                    refine_evals, progress, log, warnings)
         _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
         return _finish(res, template, name, overlays, yaws, warnings)
     if mode == "geo" and not lib.meta.get("geo_available", True):
@@ -99,6 +116,37 @@ def match(images, template_path: Path, lib: Library, name: str = "",
               regularization=regularization, swap_lr=swap_lr, symmetric=symmetric)
     _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
     return _finish(res, template, name, overlays, yaws, warnings)
+
+
+def _refine(res, model, lib, photos2d, yaws, beard, symmetric, max_evals, progress, log,
+            warnings):
+    """Analysis-by-synthesis fine-tuning; replaces weights and scores if it helps."""
+    from .refine import Evaluator, candidates_for, refine
+    if model.blend_check > 0.4:
+        warnings.append(f"Model miješanja odstupa od igre {model.blend_check:.0%} - "
+                        "fino podešavanje preskočeno.")
+        return
+    known = set(model.head_ids)
+    if any(h not in known for w in res.parts.values() for h in w):
+        warnings.append("Model miješanja ne odgovara knjižnici - pripremi glave ponovno.")
+        return
+    ev = Evaluator(model, lib, photos2d, yaws, landmarker(), beard=beard)
+    cands = candidates_for(lib, photos2d, yaws, res.parts)
+    best, e0, e1 = refine(ev, res.parts, cands, max_evals=max_evals, symmetric=symmetric,
+                          progress=progress, log=log)
+    res.parts = best
+    res.refine_gain = float(1 - e1 / e0) if np.isfinite(e0) and e0 > 0 else 0.0
+    # likeness measured on the actual blended head vs an even mix of all heads
+    _, reg_fit = ev.error(best, per_region=True)
+    even = {p: {h: 1.0 for h in model.head_ids} for p in best}
+    _, reg_avg = ev.error(even, per_region=True)
+    if reg_fit and reg_avg:
+        scores = {p: float(np.clip(50 + 50 * (1 - reg_fit[p] / max(reg_avg[p], 1e-9)), 0, 100))
+                  for p in reg_fit}
+        lw = g.landmark_weights(beard)
+        wts = {p: float(np.mean(lw[g.REGIONS[p]])) * len(g.REGIONS[p]) for p in scores}
+        res.part_scores = scores
+        res.score = sum(scores[p] * wts[p] for p in scores) / sum(wts.values())
 
 
 def _apply_eye_color(template, lms, irises, rgbs, enabled, res, warnings):
