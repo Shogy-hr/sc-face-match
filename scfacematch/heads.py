@@ -337,8 +337,10 @@ def library_path(template: ChfFile) -> Path:
 def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
                   debug_dir=None):
     """head_source yields (head_id, meshes). Returns library arrays."""
-    ids, lms, geos, thumbs, grids = [], [], [], [], []
+    from . import profile as prof
+    ids, lms, geos, thumbs, grids, profiles = [], [], [], [], [], []
     cam = corr = None
+    pframe = None
     for h, meshes in head_source:
         parts, dv = head_parts(meshes, dna_names, exclude)
         if cam is None:
@@ -353,6 +355,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
                 log(f"Napomena: točna 3D geometrija točaka nije dostupna ({e}); "
                     "koristim samo zadani način.")
                 corr = None
+            pframe = frame_of(dv, cam)      # same framing for every head's profile
             first_debug = Path(debug_dir) if debug_dir else LIBRARY_DIR / "debug"
             first_debug.mkdir(parents=True, exist_ok=True)
         try:
@@ -370,6 +373,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
         ids.append(h)
         lms.append(L)
         grids.append(grid_pts)
+        profiles.append(prof.head_curve(parts, cam, *pframe))
         thumbs.append(_thumb(front))
         log(f"  glava {h}: OK")
     if len(ids) < 2:
@@ -379,6 +383,7 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
     if corr is not None:
         log(f"Kalibracija detektora: kvaliteta {calib.quality(cal):.2f} (0-1, više je bolje)")
     cal["views"] = np.stack(grids)
+    cal["profiles"] = np.stack(profiles)
     return ids, np.stack(lms), np.stack(geos), np.stack(thumbs), cal, cam
 
 
@@ -457,6 +462,8 @@ def save_library(path, ids, det, geo, thumbs, cal, meta):
     extra = {}
     if "views" in cal:
         extra = {"views": cal["views"].astype(np.float32), "view_yaws": np.array(YAW_GRID)}
+    if "profiles" in cal:
+        extra["profiles"] = cal["profiles"].astype(np.float32)
     np.savez_compressed(path, head_ids=np.array(ids), det=det, geo=geo, thumbs=thumbs,
                         cal_geo_mean=cal["geo_mean"], cal_det_mean=cal["det_mean"],
                         cal_beta=cal["beta"], meta=json.dumps(meta), **extra)
@@ -472,6 +479,7 @@ class Library:
     meta: dict
     views: np.ndarray | None = None      # (K, n_yaws, 468, 2) image landmarks
     view_yaws: np.ndarray | None = None
+    profiles: np.ndarray | None = None   # (K, rows) front edge seen from the side
 
     @classmethod
     def load(cls, path: Path) -> "Library":
@@ -480,8 +488,9 @@ class Library:
                "beta": d["cal_beta"]}
         views = d["views"] if "views" in d.files else None
         yaws = d["view_yaws"] if "view_yaws" in d.files else None
+        profiles = d["profiles"] if "profiles" in d.files else None
         return cls([int(x) for x in d["head_ids"]], d["det"], d["geo"], d["thumbs"],
-                   cal, json.loads(str(d["meta"])), views, yaws)
+                   cal, json.loads(str(d["meta"])), views, yaws, profiles)
 
     def thumb(self, head_id: int):
         return self.thumbs[self.head_ids.index(head_id)]

@@ -111,7 +111,8 @@ main { padding: 34px 44px 60px; max-width: 1180px; width: 100%; }
 .gender .note { color: var(--dim); font-size: .92rem; }
 
 /* ── step 2: photos ─────────────────────────────── */
-.slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.slot[data-slot="profile"] { border-style: dotted; }
 .slot { border: 1.5px dashed var(--seam); border-radius: var(--r-lg); background: var(--void);
   aspect-ratio: 4 / 5; max-height: 54vh; width: 100%; justify-self: center; position: relative; overflow: hidden; cursor: pointer; display: grid; }
 .slot:hover, .slot.drag { border-color: var(--scan); }
@@ -231,7 +232,8 @@ td:first-child { color: var(--dim); width: 38%; }
   aside { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; }
   nav { flex-direction: row; } .health { display: none; }
   main { padding: 22px 16px 50px; }
-  .genders, .slots, .adjust, .result, .tips { grid-template-columns: 1fr; }
+  .genders, .adjust, .result, .tips { grid-template-columns: 1fr; }
+  .slots { grid-template-columns: 1fr 1fr; }
   .steps .lbl { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -321,12 +323,13 @@ td:first-child { color: var(--dim); width: 38%; }
             <div class="slot" data-slot="left"></div>
             <div class="slot" data-slot="front"></div>
             <div class="slot" data-slot="right"></div>
+            <div class="slot" data-slot="profile"></div>
           </div>
           <div class="tips">
             <div><b>Dobro svjetlo</b>Ravnomjerno sprijeda, bez jakih sjena.</div>
             <div><b>Neutralan izraz</b>Usta zatvorena, bez smiješka.</div>
             <div><b>Bez naočala</b>I kosa maknuta s čela i očiju.</div>
-            <div><b>Oko 30°, ne profil</b>Za bočne slike okreni glavu oko 30°. Čisti profil se ne može koristiti.</div>
+            <div><b>Oko 30° i profil</b>Bočne slike oko 30°. Čisti profil (90°) ide u zadnje polje, uz čistu pozadinu iza glave.</div>
           </div>
           <p class="help" style="margin-top:12px">Dovoljna je i jedna slika sprijeda, ali s tri je rezultat puno točniji. Redoslijed nije bitan, alat sam prepozna kut.</p>
           <div class="notes" id="photo-notes"></div>
@@ -477,7 +480,8 @@ const S = { status: null, gender: null, files: {}, session: null, analysis: null
             template: null, beard: false, result: null, previewIdx: 0 };
 const SLOTS = { left: ["Lijevo", "Glava okrenuta oko 30° ulijevo"],
                 front: ["Sprijeda", "Gledaj ravno u kameru"],
-                right: ["Desno", "Glava okrenuta oko 30° udesno"] };
+                right: ["Desno", "Glava okrenuta oko 30° udesno"],
+                profile: ["Profil (neobavezno)", "Glava točno u stranu, 90°. Za oblik nosa, brade i čela."] };
 
 function toast(msg, bad = false) {
   const t = $("#toast"); t.textContent = msg; t.className = "toast on" + (bad ? " bad" : "");
@@ -562,17 +566,22 @@ const headIcon = turn => `<svg viewBox="0 0 92 92" fill="none" stroke="currentCo
   <circle cx="${38 + turn}" cy="38" r="2.4" fill="currentColor"/><circle cx="${54 + turn}" cy="38" r="2.4" fill="currentColor"/>
   <path d="M${46 + turn * 1.6} 42l${turn > 0 ? 4 : turn < 0 ? -4 : 0} 9h${turn > 0 ? -5 : turn < 0 ? 5 : -4}"/>
   <path d="M${40 + turn} 58q${6} 3 12 0"/><path d="M30 80c4-6 10-9 16-9s12 3 16 9"/></svg>`;
+const profileIcon = `<svg viewBox="0 0 92 92" fill="none" stroke="currentColor" stroke-width="2">
+  <path d="M52 14c-14 0-24 10-25 23l-6 9c-1 2 0 3 2 3h4v8c0 4 3 7 7 7h5v10"/><path d="M52 14c12 0 20 9 20 21 0 9-4 15-9 19v20"/>
+  <circle cx="35" cy="36" r="2.2" fill="currentColor"/></svg>`;
 function renderSlots() {
   for (const el of $$(".slot")) {
     const k = el.dataset.slot, f = S.files[k], a = S.analysis && S.analysis.photos[k];
     const turn = k === "left" ? -7 : k === "right" ? 7 : 0;
+    const icon = k === "profile" ? profileIcon : headIcon(turn);
     if (!f) {
-      el.innerHTML = `<div class="empty">${headIcon(turn)}<b>${SLOTS[k][0]}</b><span>${SLOTS[k][1]}</span><span>Klikni ili povuci sliku ovdje</span></div><input type="file" accept="image/*" aria-label="${SLOTS[k][0]}">`;
+      el.innerHTML = `<div class="empty">${icon}<b>${SLOTS[k][0]}</b><span>${SLOTS[k][1]}</span><span>Klikni ili povuci sliku ovdje</span></div><input type="file" accept="image/*" aria-label="${SLOTS[k][0]}">`;
     } else {
       const src = a && a.image ? a.image : f.url;
       const tag = !a ? `${SLOTS[k][0]}`
         : !a.found ? `<span class="dot bad"></span>${a.message}`
         : a.usable === false ? `<span class="dot warn"></span>${a.message}`
+        : k === "profile" ? `<span class="dot ok"></span>${a.message}`
         : `<span class="dot ok"></span>Lice pronađeno, kut ${a.angle > 0 ? "+" : ""}${a.angle}°`;
       el.innerHTML = `<img src="${src}" alt="${SLOTS[k][0]}"><button class="x" aria-label="Ukloni sliku">✕</button><div class="tag">${tag}</div><input type="file" accept="image/*" aria-label="Zamijeni sliku">`;
       $(".x", el).onclick = e => { e.preventDefault(); e.stopPropagation(); delete S.files[k]; S.analysis = null; renderSlots(); };
@@ -599,7 +608,7 @@ $("#analyze").onclick = async () => {
     S.session = S.analysis.session;
     renderSlots();
     $("#photo-notes").innerHTML = S.analysis.tips.map(t => `<div class="note">${t}</div>`).join("");
-    const found = Object.values(S.analysis.photos).filter(p => p.found && p.usable !== false).length;
+    const found = Object.entries(S.analysis.photos).filter(([k, p]) => k !== "profile" && p.found && p.usable !== false).length;
     if (found) { prepareAdjust(); setTimeout(() => goStep(3), 900); }
   } catch (e) {
     $("#photo-notes").innerHTML = `<div class="note bad">${e.message}</div>`;
@@ -616,9 +625,9 @@ function prepareAdjust() {
   $("#chars").innerHTML = list.map(t => `<button class="char" data-p="${encodeURIComponent(t.path)}" aria-pressed="${t.path === S.template}">${t.name}<span>${t.generated ? "Napravio ovaj alat" : "Spremljen " + t.modified}</span></button>`).join("");
   $$(".char").forEach(b => b.onclick = () => { S.template = decodeURIComponent(b.dataset.p); $$(".char").forEach(x => x.setAttribute("aria-pressed", x === b)); });
   const p = S.analysis.photos, ok = k => p[k] && p[k].found && p[k].usable !== false;
-  const key = ok("front") ? "front" : Object.keys(p).find(ok);
+  const key = ok("front") ? "front" : Object.keys(p).filter(k => k !== "profile").find(ok);
   $("#face-front").src = p[key].image;
-  $("#angles").textContent = "Kutovi slika: " + Object.entries(p).filter(([k]) => ok(k)).map(([k, v]) => `${SLOTS[k][0].toLowerCase()} ${v.angle > 0 ? "+" : ""}${v.angle}°`).join(", ");
+  $("#angles").textContent = (ok("profile") ? "Profil se koristi. " : "") + "Kutovi slika: " + Object.entries(p).filter(([k]) => ok(k) && k !== "profile").map(([k, v]) => `${SLOTS[k][0].toLowerCase()} ${v.angle > 0 ? "+" : ""}${v.angle}°`).join(", ");
   const eye = S.analysis.eye;
   if (eye) {
     $("#eye-color").value = eye.game;

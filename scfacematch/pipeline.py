@@ -60,7 +60,7 @@ def match(images, template_path: Path, lib: Library, name: str = "",
           regularization: float = 0.05, symmetric: bool = False,
           swap_lr: bool = False, mode: str = "views", beard: bool = False,
           eye_color: bool = True, blend_model=None, refine_evals: int = 0,
-          progress=None, log=print) -> MatchResult:
+          progress=None, log=print, profile_image=None) -> MatchResult:
     warnings: list[str] = []
     lms, overlays, used, irises, rgbs = photo_landmarks(images, warnings)
     fused = g.fuse_views(lms)
@@ -92,10 +92,11 @@ def match(images, template_path: Path, lib: Library, name: str = "",
             lms = [lms[i] for i in keep]
             irises = [irises[i] for i in keep]
             rgbs = [rgbs[i] for i in keep]
+        prof = _profile_term(lib, profile_image, beard, warnings)
         res, yaws = fit_views([x[:, :2] for x in lms], bank,
                               lib.head_ids, template.dna.part_names,
                               regularization=regularization, swap_lr=swap_lr,
-                              symmetric=symmetric, beard=beard)
+                              symmetric=symmetric, beard=beard, profile=prof)
         if blend_model is not None and refine_evals > 0:
             _refine(res, blend_model, lib, [x[:, :2] for x in lms], yaws, beard, symmetric,
                     refine_evals, progress, log, warnings)
@@ -116,6 +117,26 @@ def match(images, template_path: Path, lib: Library, name: str = "",
               regularization=regularization, swap_lr=swap_lr, symmetric=symmetric)
     _apply_eye_color(template, lms, irises, rgbs, eye_color, res, warnings)
     return _finish(res, template, name, overlays, yaws, warnings)
+
+
+def _profile_term(lib, image, beard, warnings):
+    """Read the side-profile photo against the library outlines (or None)."""
+    if image is None:
+        return None
+    if lib.profiles is None:
+        warnings.append("Glave nemaju obrise za profil - pripremi ih ponovno da se profil koristi.")
+        return None
+    from .landmarks import load_image
+    from .profile import NOT_PROFILE_COST, ProfileTerm
+    term = ProfileTerm(lib.profiles, lib.head_ids, beard=beard)
+    info = term.read(load_image(image))
+    if not info.get("found"):
+        warnings.append("Na profilnoj slici nisam našao obris lica - profil nije korišten.")
+        return None
+    if info["cost"] > NOT_PROFILE_COST:
+        warnings.append("Profilna slika ne izgleda kao profil (glava okrenuta 90°) - nije korištena.")
+        return None
+    return term
 
 
 def _refine(res, model, lib, photos2d, yaws, beard, symmetric, max_evals, progress, log,

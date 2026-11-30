@@ -94,13 +94,14 @@ class AngleBank:
 def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
               part_names: list[str], regularization: float = 0.05,
               swap_lr: bool = False, symmetric: bool = False, iterations: int = 6,
-              beard: bool = False):
+              beard: bool = False, profile=None):
     """photos: list of (468, 2) image landmarks. Returns (FitResult, yaws)."""
     yaws = [bank.estimate_yaw(p) for p in photos]
     heads, masks = zip(*(bank.at(y) for y in yaws))
     mask = np.logical_and.reduce(masks)
     keep = np.nonzero(mask)[0]
     heads = [h[keep] for h in heads]
+    all_ids = list(head_ids)
     ids = [head_ids[i] for i in keep]
     k = len(ids)
     targets = [norm2d(p) for p in photos]
@@ -124,9 +125,23 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
 
     aligned = [_align(t, h[best], lw) for t, h in zip(targets, heads)]
     all_idx = np.arange(468)
+    use_prof = profile is not None and profile.photo is not None
+    prof_err_mean = profile.error(profile.mean) if use_prof else None
+
+    def with_profile(a, b, parts_):
+        if not use_prof:
+            return a, b
+        for q in parts_:
+            eq = profile.equations(q, keep)
+            if eq is not None:
+                a = np.vstack([a, eq[0]])
+                b = np.concatenate([b, eq[1]])
+        return a, b
+
     for _ in range(iterations):
         a_all = np.vstack([h.reshape(k, -1).T * rows(all_idx)[:, None] for h in heads])
         b_all = np.concatenate([a.reshape(-1) * rows(all_idx) for a in aligned])
+        a_all, b_all = with_profile(a_all, b_all, ("Crown", "Nose", "Mouth", "Jaw"))
         w_global = _simplex_ls(a_all, b_all, None, 0)
         for p in part_names:
             idx = regs.get(p)
@@ -135,6 +150,7 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
                 continue
             a = np.vstack([h[:, idx, :].reshape(k, -1).T * rows(idx)[:, None] for h in heads])
             b = np.concatenate([al[idx].reshape(-1) * rows(idx) for al in aligned])
+            a, b = with_profile(a, b, (p,))
             spread = ((a - a.mean(1, keepdims=True)) ** 2).sum() / k
             weights[p] = _simplex_ls(a, b, w_global, regularization * spread)
         if symmetric:
@@ -146,13 +162,22 @@ def fit_views(photos: list[np.ndarray], bank: AngleBank, head_ids: list[int],
                     w[top] = avg[top]
                     weights[l] = weights[r] = w / w.sum()
         aligned = [_align(t, pr, lw) for t, pr in zip(targets, preds())]
+        if use_prof:
+            profile.realign(profile.predict(_by_id(weights, ids), {h: i for i, h in enumerate(all_ids)}))
 
     pr = preds()
     err = float(np.mean([_rms(a, p) for a, p in zip(aligned, pr)]))
     parts = {p: {ids[i]: float(w[i]) for i in np.nonzero(w)[0]} for p, w in weights.items()}
     res = FitResult(parts, err, baseline, ids[best], aligned[0], pr[0])
     res.part_scores, res.score = _scores(targets, heads, aligned, pr, regs, lw)
+    if use_prof and prof_err_mean:
+        e = profile.error(profile.predict(parts, {h: i for i, h in enumerate(all_ids)}))
+        res.part_scores["Profile"] = float(np.clip(50 + 50 * (1 - e / prof_err_mean), 0, 100))
     return res, yaws
+
+
+def _by_id(weights, ids):
+    return {p: {ids[i]: float(w[i]) for i in np.nonzero(w)[0]} for p, w in weights.items()}
 
 
 def _scores(targets, heads, aligned, preds, regs, lw):

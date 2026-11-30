@@ -249,3 +249,22 @@ def test_blend_model_and_refine(world, monkeypatch):
     ev = Evaluator(m2, lib, photos, yaws, lm)
     best, e0, e1 = refine(ev, start, candidates_for(lib, photos, yaws, start), max_evals=40)
     assert e1 < e0
+
+
+def test_profile_outline(world):
+    """Side-profile photo: outline found, mirrored photos work, front photo rejected."""
+    from scfacematch.profile import NOT_PROFILE_COST, ProfileTerm
+    lib = H.Library.load(H.library_path(ChfFile.load(world["template"])))
+    assert lib.profiles is not None and lib.profiles.shape[0] == len(lib.head_ids)
+    meshes = glb_like(world["pool"][4], world["f"])
+    parts = [Part(m.vertices, m.faces, "eye" if "eye" in m.name else "skin") for m in meshes]
+    side = render(parts, Camera(), 90, size=700)
+    costs = []
+    for img in (side, np.ascontiguousarray(side[:, ::-1])):
+        t = ProfileTerm(lib.profiles, lib.head_ids)
+        info = t.read(img)
+        assert info["found"] and info["cost"] < NOT_PROFILE_COST, info.get("cost")
+        assert np.isfinite(t.photo[t.segs["Nose"]]).mean() > 0.8
+        costs.append(info["cost"])
+    front = ProfileTerm(lib.profiles, lib.head_ids).read(render(parts, Camera(), 0, size=700))
+    assert not front["found"] or front["cost"] > max(costs)

@@ -39,6 +39,7 @@ PART_HR = {
 }
 # Groups shown as bars on the result screen
 SCORE_GROUPS = [
+    ("Profil (nos, brada, čelo)", ["Profile"]),
     ("Čeljust i brada", ["Jaw"]),
     ("Oči", ["EyeLeft", "EyeRight"]),
     ("Obrve", ["EyebrowLeft", "EyebrowRight"]),
@@ -92,7 +93,7 @@ def library_info(gender: str) -> dict:
     except Exception:
         return {"ready": False, "broken": True}
     return {"ready": True, "heads": len(lib.head_ids), "built": lib.meta.get("built"),
-            "angles": lib.views is not None}
+            "angles": lib.views is not None and lib.profiles is not None}
 
 
 def templates(gender: str | None = None) -> list[dict]:
@@ -241,14 +242,17 @@ SESSIONS: dict[str, dict] = {}
 
 @app.post("/api/analyze")
 async def analyze(gender: str = "M", left: UploadFile | None = File(None),
-                  front: UploadFile | None = File(None), right: UploadFile | None = File(None)):
+                  front: UploadFile | None = File(None), right: UploadFile | None = File(None),
+                  profile: UploadFile | None = File(None)):
     from . import geometry as g
     from .landmarks import NoFaceFound, draw_landmarks, load_image
     from .pipeline import landmarker
     slots = {"left": left, "front": front, "right": right}
     sid = uuid.uuid4().hex[:10]
-    sess = {"gender": gender, "photos": {}, "lms": {}, "iris": {}}
+    sess = {"gender": gender, "photos": {}, "lms": {}, "iris": {}, "profile": None}
     out = {}
+    if profile is not None:
+        out["profile"] = await _analyze_profile(profile, gender, sess)
     for key, f in slots.items():
         if f is None:
             continue
@@ -312,6 +316,38 @@ def _angles(sess, gender) -> dict:
     return {k: g.yaw_of(g.normalize(v), ref) for k, v in lms.items()}
 
 
+async def _analyze_profile(f: UploadFile, gender: str, sess: dict) -> dict:
+    from .landmarks import load_image
+    from .profile import NOT_PROFILE_COST, ProfileTerm, Segmenter, draw
+    try:
+        rgb = load_image(io.BytesIO(await f.read()))
+    except Exception:
+        return {"found": False, "message": "Ovo nije slika koju mogu otvoriti."}
+    sess["profile"] = rgb
+    lp = library_file(gender)
+    if lp.exists():
+        from .heads import Library
+        lib = Library.load(lp)
+        if lib.profiles is not None:
+            term = ProfileTerm(lib.profiles, lib.head_ids)
+            info = term.read(rgb, Segmenter())
+            if not info.get("found"):
+                return {"found": False, "image": img_url(rgb),
+                        "message": "Obris lica nije pronađen. Treba čista pozadina iza glave."}
+            ok = info["cost"] <= NOT_PROFILE_COST
+            return {"found": True, "usable": ok, "image": img_url(draw(rgb, info)),
+                    "message": "Obris pronađen." if ok else
+                    "Ovo ne izgleda kao profil. Glava treba biti okrenuta točno u stranu."}
+    # no library with outlines yet: show the silhouette, check it when generating
+    import cv2
+    mask = Segmenter().mask(rgb).astype(np.uint8)
+    over = rgb.copy()
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    cv2.drawContours(over, cnts, -1, (63, 214, 208), max(2, rgb.shape[0] // 300))
+    return {"found": True, "image": img_url(over),
+            "message": "Obris će se usporediti s glavama pri izradi lika."}
+
+
 class GenerateReq(BaseModel):
     session: str
     template: str
@@ -338,7 +374,8 @@ def _generate_job(job, log, req: GenerateReq):
     outdated = False
     if lp.exists():
         try:
-            outdated = Library.load(lp).views is None
+            _l = Library.load(lp)
+            outdated = _l.views is None or _l.profiles is None
         except Exception:
             outdated = True
     if not lp.exists() or outdated:
@@ -377,7 +414,8 @@ def _generate_job(job, log, req: GenerateReq):
     res = match([sess["photos"][k] for k in order], Path(req.template), lib, name=req.name,
                 regularization=req.smooth, symmetric=req.symmetric, swap_lr=req.swap_lr,
                 mode="views", beard=req.beard, eye_color=eye_opt, blend_model=model,
-                refine_evals=140 if model else 0, progress=refine_prog, log=log)
+                refine_evals=140 if model else 0, progress=refine_prog, log=log,
+                profile_image=sess.get("profile"))
     fit = res.fit
     preview = []
     if req.preview:
