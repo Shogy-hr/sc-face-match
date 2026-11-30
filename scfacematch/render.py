@@ -62,6 +62,7 @@ class View:
         rot = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
         self.m = rot @ to_camera_frame(cam)
         self.face_dir = self.m @ basis(cam)[2]  # where the face looks, camera space
+        self.right_world = basis(cam)[0]
         self.size, self.ss = size, ss
         self.big = size * ss
         self.dist = self.radius * 4.0
@@ -74,6 +75,10 @@ class View:
 
     def project(self, c):
         return c[:, :2] / c[:, 2:3] * self.f + self.big / 2
+
+
+def basis_right(view: "View"):
+    return view.right_world
 
 
 def _triangles(parts, view: View):
@@ -97,11 +102,23 @@ def _triangles(parts, view: View):
         if p.kind == "eye":
             # Paint the iris/pupil on the most forward-facing part of the eyeball
             # (eye textures are often missing or not plain albedo).
-            dirs = centroid - c.mean(0)
-            dirs /= np.linalg.norm(dirs, axis=1, keepdims=True) + 1e-12
-            fwd = dirs @ view.face_dir
-            cut = max(0.80, float(np.quantile(fwd, 0.93)))
-            base[fwd >= cut] = IRIS
+            # Paint the iris as a disc in the middle of each eye as seen from
+            # the front. A part may hold one eye or both (split if there is a
+            # clear gap between two clusters along the left-right axis).
+            fd = view.face_dir
+            sx = centroid @ (view.m @ view.right_world)
+            order = np.sort(sx)
+            gaps = np.diff(order)
+            groups = [np.ones(len(sx), bool)]
+            if len(gaps) and gaps.max() > 0.25 * (order[-1] - order[0]):
+                cut = order[np.argmax(gaps)]
+                groups = [sx <= cut, sx > cut]
+            for sel in groups:
+                pts = centroid[sel]
+                lat = pts - np.outer(pts @ fd, fd)
+                d = np.linalg.norm(lat - lat.mean(0), axis=1)
+                idx = np.nonzero(sel)[0][d < 0.42 * d.max()]
+                base[idx] = IRIS
         col = np.clip(base * shade[:, None], 0, 255)
         proj = view.project(c)[p.faces]
         out.append((pi, proj, centroid[:, 2], col))
