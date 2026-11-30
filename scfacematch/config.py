@@ -16,7 +16,7 @@ DEFAULTS = {
     "starbreaker_exe": "",
     # GitHub repo (owner/name) whose "starbreaker-latest" release has a
     # StarBreaker build with `chf to-glb`. Empty = read from git remote.
-    "github_repo": "",
+    "github_repo": "Shogy-hr/sc-face-match",
     # Where the game looks for exported characters. Empty = auto-detect.
     "custom_characters_dir": "",
     # Meshes whose names match this are not drawn when building the library.
