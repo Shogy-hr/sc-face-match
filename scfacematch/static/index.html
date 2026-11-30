@@ -497,8 +497,11 @@ async function poll(job, onTick) {
     await new Promise(r => setTimeout(r, 700));
   }
 }
-setInterval(() => fetch("/api/ping", { method: "POST" }).catch(() => {}), 5000);
-fetch("/api/ping", { method: "POST" });
+// Keep the local app alive while a tab is open; tell it right away when the tab closes.
+const ping = () => fetch("/api/ping", { method: "POST" }).catch(() => {});
+setInterval(ping, 3000); ping();
+addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
+addEventListener("pageshow", e => e.persisted && ping());
 
 /* ── navigation ─────────────────────────────── */
 $$("nav button").forEach(b => b.onclick = () => showView(b.dataset.view));

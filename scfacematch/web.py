@@ -446,7 +446,7 @@ def index():
     return (STATIC / "index.html").read_text(encoding="utf-8")
 
 
-_last_ping = {"t": None}
+_last_ping = {"t": None, "bye": None}
 
 
 @app.post("/api/ping")
@@ -455,11 +455,31 @@ def ping():
     return {"ok": True}
 
 
-def _watchdog(idle=45):
+@app.post("/api/bye")
+def bye():
+    """Sent by the page when its tab closes (navigator.sendBeacon)."""
+    _last_ping["bye"] = time.time()
+    return {"ok": True}
+
+
+def should_exit(now: float, busy: bool, bye_grace=4.0, idle=15.0) -> bool:
+    """Quit soon after the last tab closed; never while a job is running.
+
+    After a "bye" wait a few seconds: a reload or another open tab pings
+    again within that time (tabs ping every 3 s) and cancels it.
+    """
+    if busy:
+        return False
+    t, b = _last_ping["t"], _last_ping["bye"]
+    if b is not None and now - b > bye_grace and (t is None or t < b):
+        return True
+    return t is not None and now - t > idle
+
+
+def _watchdog():
     while True:
-        time.sleep(5)
-        t = _last_ping["t"]
-        if t is not None and time.time() - t > idle and BUSY["n"] == 0:
+        time.sleep(1)
+        if should_exit(time.time(), BUSY["n"] > 0):
             os._exit(0)
 
 

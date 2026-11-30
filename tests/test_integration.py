@@ -201,3 +201,17 @@ def test_web_generate_upgrades_old_library(world, monkeypatch, tmp_path):
     assert any("nadograđujem" in line for line in j["log"])
     assert j["result"]["score"] is not None
     assert H.Library.load(lp).views is not None
+
+
+def test_web_exit_rules(monkeypatch):
+    import scfacematch.web as web
+    monkeypatch.setitem(web._last_ping, "t", 100.0)
+    monkeypatch.setitem(web._last_ping, "bye", None)
+    assert not web.should_exit(110, False)            # pinged 10 s ago
+    assert web.should_exit(116, False)                # silent > 15 s
+    web._last_ping["bye"] = 101.0                     # tab closed
+    assert not web.should_exit(104, False)            # grace period
+    assert web.should_exit(105.5, False)              # gone after ~4 s
+    assert not web.should_exit(105.5, True)           # never while working
+    web._last_ping["t"] = 103.0                       # reload / other tab pinged
+    assert not web.should_exit(106, False)
