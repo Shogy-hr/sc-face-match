@@ -14,6 +14,8 @@ def main(argv=None):
     a = sub.add_parser("app", help="pokreni web sučelje (zadano)")
     a.add_argument("--port", type=int, default=7860)
     a.add_argument("--no-browser", action="store_true")
+    a.add_argument("--auto-exit", action="store_true",
+                   help="ugasi se kad se zatvori zadnja kartica preglednika")
 
     b = sub.add_parser("build-library", help="izgradi knjižnicu glava iz igre")
     b.add_argument("--template", required=True, type=Path, help="tvoj izvezeni .chf lik")
@@ -37,7 +39,8 @@ def main(argv=None):
     if cmd == "app":
         from .app import launch
         launch(port=getattr(args, "port", 7860),
-               open_browser=not getattr(args, "no_browser", False))
+               open_browser=not getattr(args, "no_browser", False),
+               auto_exit=getattr(args, "auto_exit", False))
     elif cmd == "download-starbreaker":
         from .starbreaker import download_latest
         print("StarBreaker:", download_latest())

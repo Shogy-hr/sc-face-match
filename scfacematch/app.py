@@ -96,8 +96,10 @@ def do_build(choice, upload, force, debug):
             q.put("GREŠKA: " + str(e))
             q.put(traceback.format_exc())
         finally:
+            _BUSY["n"] -= 1
             q.put(None)
 
+    _BUSY["n"] += 1
     threading.Thread(target=work, daemon=True).start()
     log = ""
     while True:
@@ -231,6 +233,11 @@ def build_ui():
             install = gr.Button("Kopiraj u Star Citizen")
             install_md = gr.Markdown()
 
+        # The page pings the server every few seconds; when the last tab is
+        # closed the pings stop and the (window-less) server shuts itself down.
+        heartbeat = gr.Timer(HEARTBEAT_EVERY)
+        heartbeat.tick(_heartbeat, None, None, show_progress="hidden", queue=False)
+
         dl.click(do_download, outputs=status)
         refresh.click(lambda: (_status_md(), gr.update(choices=_template_choices()),
                                gr.update(choices=_template_choices())),
@@ -243,5 +250,53 @@ def build_ui():
     return ui
 
 
-def launch(port=7860, open_browser=True):
-    build_ui().queue().launch(server_name="127.0.0.1", server_port=port, inbrowser=open_browser)
+HEARTBEAT_EVERY = 5      # seconds between pings from the page
+IDLE_EXIT_AFTER = 45     # seconds without any open tab before quitting
+_last_ping = {"t": None}
+
+
+def _heartbeat():
+    import time
+    _last_ping["t"] = time.time()
+
+
+def _watchdog(busy):
+    import os
+    import time
+    while True:
+        time.sleep(5)
+        t = _last_ping["t"]
+        if t is not None and time.time() - t > IDLE_EXIT_AFTER and not busy():
+            os._exit(0)
+
+
+def _port_in_use(port):
+    import socket
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def launch(port=7860, open_browser=True, auto_exit=False):
+    import sys
+    import webbrowser
+    from .config import ROOT
+
+    if _port_in_use(port):  # already running: just open it again
+        if open_browser:
+            webbrowser.open(f"http://127.0.0.1:{port}")
+        return
+    if sys.stdout is None or sys.stderr is None or auto_exit:
+        # started without a console (pythonw): keep a log for troubleshooting
+        log_dir = ROOT / "logs"
+        log_dir.mkdir(exist_ok=True)
+        f = open(log_dir / "app.log", "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = f
+    if auto_exit:
+        threading.Thread(target=_watchdog, args=(lambda: _BUSY["n"] > 0,),
+                         daemon=True).start()
+    build_ui().queue().launch(server_name="127.0.0.1", server_port=port,
+                              inbrowser=open_browser, quiet=auto_exit)
+
+
+_BUSY = {"n": 0}
