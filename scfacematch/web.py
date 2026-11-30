@@ -93,7 +93,8 @@ def library_info(gender: str) -> dict:
     except Exception:
         return {"ready": False, "broken": True}
     return {"ready": True, "heads": len(lib.head_ids), "built": lib.meta.get("built"),
-            "angles": lib.views is not None and lib.profiles is not None}
+            "angles": (lib.views is not None and lib.profiles is not None
+                       and bool(lib.meta.get("profile_frame")))}
 
 
 def templates(gender: str | None = None) -> list[dict]:
@@ -375,7 +376,8 @@ def _generate_job(job, log, req: GenerateReq):
     if lp.exists():
         try:
             _l = Library.load(lp)
-            outdated = _l.views is None or _l.profiles is None
+            outdated = (_l.views is None or _l.profiles is None
+                        or not _l.meta.get("profile_frame"))
         except Exception:
             outdated = True
     if not lp.exists() or outdated:
