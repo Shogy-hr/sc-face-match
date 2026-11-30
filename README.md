@@ -20,6 +20,12 @@ Rezultat je najbliži mogući *unutar onoga što igra dopušta* – ne 1:1 kopij
 1. Instaliraj [Python 3.12](https://www.python.org/downloads/) (označi *Add python.exe to PATH*).
 2. Preuzmi ovaj repozitorij (zeleni gumb **Code → Download ZIP**, ili `git clone`) i raspakiraj.
 3. Dvoklik na **`install.bat`** – napravi okruženje, instalira pakete i preuzme StarBreaker.
+
+### StarBreaker s izvozom glava
+Alat treba naredbu `starbreaker chf to-glb`, koja postoji u najnovijem StarBreaker kodu, ali **ne u službenoj verziji v0.3.2**. Dva načina da je dobiješ:
+
+- **A – GitHub (preporučeno):** u svom forku/repozitoriju ovog alata otvori *Actions → build-starbreaker → Run workflow*. Za ~15 min nastane release `starbreaker-latest`, a gumb *Preuzmi StarBreaker* ga sam povuče. Workflow se ponavlja svaki tjedan, pa StarBreaker ostaje svjež.
+- **B – lokalno:** dvoklik na **`build-starbreaker.bat`** – instalira Rust i C++ alate (~5 GB, 10–30 min) i izgradi StarBreaker na tvom PC-u.
 4. Dvoklik na **`start.bat`** – otvori se sučelje u pregledniku (`http://127.0.0.1:7860`).
 
 Ažuriranje: `update.bat` (ako si koristio `git clone`) ili ponovno preuzmi ZIP.
@@ -47,6 +53,7 @@ Ako lice izgleda zrcaljeno, u *Naprednom* uključi **Zamijeni lijevo/desno**. *G
 
 ## Rješavanje problema
 
+- **"unrecognized subcommand 'to-glb'"** – imaš staru verziju StarBreakera, vidi *StarBreaker s izvozom glava* gore.
 - **"StarBreaker nije pronađen"** – klikni *Preuzmi StarBreaker* ili ga ručno preuzmi s [releases](https://github.com/diogotr7/StarBreaker/releases) i upiši putanju u *Postavke*.
 - **"Na renderu glave nije pronađeno lice"** – izgradi knjižnicu s uključenim *Spremi debug slike* i pošalji slike iz `library/debug` zajedno sa zapisom.
 - **Patch je promijenio format** – ažuriraj StarBreaker (*Preuzmi StarBreaker*) i ovaj alat.

@@ -1,0 +1,55 @@
+# Builds the StarBreaker CLI from its main branch (the released v0.3.2 has no
+# `chf to-glb` yet) and publishes it as the "starbreaker-latest" release of
+# this repo. "Preuzmi StarBreaker" in the app downloads it from there.
+name: build-starbreaker
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "StarBreaker branch, tag or commit"
+        default: "main"
+  schedule:
+    - cron: "17 3 * * 1"   # weekly, Monday 03:17 UTC
+  push:
+    branches: [main]
+    paths: [".github/workflows/build-starbreaker.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: diogotr7/StarBreaker
+          ref: ${{ github.event.inputs.ref || 'main' }}
+          path: sb
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: sb
+      - name: Build CLI
+        working-directory: sb
+        run: cargo build --release --package starbreaker
+      - name: Check it can export heads
+        shell: bash
+        run: sb/target/release/starbreaker.exe chf --help | grep -q to-glb
+      - name: Package
+        shell: bash
+        run: |
+          cd sb
+          echo "SHA=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+          mkdir -p ../dist
+          cp target/release/starbreaker.exe LICENSE ../dist/
+          cd ../dist && 7z a starbreaker-windows-cli.zip starbreaker.exe LICENSE
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: starbreaker-latest
+          name: StarBreaker CLI (main @ ${{ env.SHA }})
+          body: |
+            Unofficial build of https://github.com/diogotr7/StarBreaker (MIT) from commit ${{ env.SHA }},
+            used by SC Face Match for `chf to-glb`.
+          files: dist/starbreaker-windows-cli.zip
+          make_latest: false

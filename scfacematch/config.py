@@ -14,6 +14,9 @@ DEFAULTS = {
     # Leave empty to let StarBreaker auto-detect the newest install.
     "data_p4k": "",
     "starbreaker_exe": "",
+    # GitHub repo (owner/name) whose "starbreaker-latest" release has a
+    # StarBreaker build with `chf to-glb`. Empty = read from git remote.
+    "github_repo": "",
     # Where the game looks for exported characters. Empty = auto-detect.
     "custom_characters_dir": "",
     # Meshes whose names match this are not drawn when building the library.
