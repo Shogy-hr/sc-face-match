@@ -58,6 +58,10 @@ Način **views** (zadano) uspoređuje svaku fotografiju s glavama renderiranim p
 
 Ako lice izgleda zrcaljeno, u *Naprednom* uključi **Zamijeni lijevo/desno**. *Glatkoća* drži dijelove lica bliže istim glavama (prirodnije, manje precizno).
 
+## Provjera točnosti
+
+Dvoklik na **`Provjera tocnosti.bat`** (nakon što su glave pripremljene): alat "fotografira" nasumične glave iz igre pod nasumičnim kutovima, a preko StarBreakera složi i nekoliko mješavina glava, pa izmjeri koliko ih način *views* i stari *det* točno pronađu. Rezultat je u `logs\selftest.txt`.
+
 ## Naredbeni redak
 
 ```

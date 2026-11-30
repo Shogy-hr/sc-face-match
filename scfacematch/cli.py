@@ -36,6 +36,11 @@ def main(argv=None):
     c = sub.add_parser("classic", help="staro sučelje (Gradio)")
     c.add_argument("--port", type=int, default=7861)
     sub.add_parser("download-starbreaker", help="preuzmi StarBreaker CLI")
+    t = sub.add_parser("selftest", help="provjeri točnost na glavama iz igre")
+    t.add_argument("--template", type=Path, help=".chf lik (zadano: prvi muški/ženski iz igre)")
+    t.add_argument("--female", action="store_true")
+    t.add_argument("--heads", type=int, default=8)
+    t.add_argument("--blends", type=int, default=4)
 
     args = ap.parse_args(argv)
     cmd = args.cmd or "app"
@@ -48,6 +53,18 @@ def main(argv=None):
         launch(port=getattr(args, "port", 7860),
                open_browser=not getattr(args, "no_browser", False),
                auto_exit=getattr(args, "auto_exit", False))
+    elif cmd == "selftest":
+        from .config import find_templates
+        from .selftest import run
+        from .web import gender_of_chf
+        tpl = args.template
+        if tpl is None:
+            want = "F" if args.female else "M"
+            tpl = next((p for p in find_templates() if gender_of_chf(p) == want), None)
+            if tpl is None:
+                sys.exit("Nema izvezenog lika tog spola u igri.")
+        print("Predložak:", tpl)
+        run(tpl, n_pure=args.heads, n_blend=args.blends)
     elif cmd == "download-starbreaker":
         from .starbreaker import download_latest
         print("StarBreaker:", download_latest())
