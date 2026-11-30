@@ -66,14 +66,27 @@ def load_glb(path: Path) -> list[GlbMesh]:
     import trimesh
     scene = trimesh.load(str(path), force="scene", process=False)
     out = []
-    for node in scene.graph.nodes_geometry:
+    seen: dict[str, int] = {}
+    for node in sorted(scene.graph.nodes_geometry):
         transform, geom_name = scene.graph[node]
         geom = scene.geometry[geom_name]
         if not hasattr(geom, "faces") or len(geom.faces) == 0:
             continue
         v = trimesh.transform_points(np.asarray(geom.vertices, dtype=np.float64), transform)
-        out.append(GlbMesh(f"{node}|{geom_name}", v, np.asarray(geom.faces), _face_colors(geom)))
+        # Node names carry a random per-export suffix (e.g. "_10330b"); the
+        # mesh name is stable, so that is what identifies a part across heads.
+        key = _stable(geom_name)
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            key = f"{key}#{seen[key]}"
+        out.append(GlbMesh(key, v, np.asarray(geom.faces), _face_colors(geom)))
     return out
+
+
+def _stable(name: str) -> str:
+    """Drop trimesh/StarBreaker uniqueness suffixes like '_10330b' or '_1'... only hex ids."""
+    name = name.split("|")[-1]
+    return re.sub(r"_[0-9a-f]{6}$", "", name)
 
 
 def find_dna_meshes(a: list[GlbMesh], b: list[GlbMesh]) -> list[str]:
@@ -251,10 +264,13 @@ def landmark_correspondence(parts, dna_v, cam, lm: Landmarker, size=640):
     return best
 
 
-def geo_landmarks(meshes, corr, cam) -> np.ndarray:
+def geo_landmarks(meshes, corr, cam) -> np.ndarray | None:
     """Exact 3D landmarks of one head, in image-like axes (x right, y down)."""
     by_name = {m.name: m.vertices for m in meshes}
-    pts = np.array([np.asarray(bc) @ by_name[name][vids] for name, vids, bc in corr])
+    try:
+        pts = np.array([np.asarray(bc) @ by_name[name][vids] for name, vids, bc in corr])
+    except (KeyError, IndexError):
+        return None  # mesh changed between heads
     return pts @ to_camera_frame(cam).T
 
 
@@ -298,7 +314,12 @@ def process_heads(head_source, dna_names, exclude, lm: Landmarker, log=print,
         except NoFaceFound:
             log(f"  glava {h}: lice nije prepoznato na renderu, preskačem")
             continue
-        geos.append(geo_landmarks(meshes, corr, cam) if corr else L)
+        geo = geo_landmarks(meshes, corr, cam) if corr else None
+        if corr and geo is None:
+            log(f"  glava {h}: mesh se razlikuje od prve glave - bez točne geometrije")
+            corr = None
+            geos = [x for x in lms]  # fall back to det for every head
+        geos.append(geo if geo is not None else L)
         ids.append(h)
         lms.append(L)
         thumbs.append(_thumb(front))

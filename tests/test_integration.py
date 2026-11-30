@@ -32,7 +32,9 @@ def world(tmp_path_factory):
             tm = trimesh.Trimesh(m.vertices, m.faces, process=False)
             n = len(tm.faces)
             tm.visual.face_colors = np.tile([200, 150, 130, 255], (n, 1))
-            scene.add_geometry(tm, node_name=m.name.split("|")[1], geom_name=m.name.split("|")[1])
+            # like StarBreaker: node names get a random per-export suffix
+            g = m.name.split("|")[1]
+            scene.add_geometry(tm, node_name=f"{g}_{np.random.randint(16**6):06x}", geom_name=g)
         scene.export(out)
         return out
 
