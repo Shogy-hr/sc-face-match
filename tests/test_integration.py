@@ -157,11 +157,12 @@ def test_web_api_flow(world, monkeypatch, tmp_path):
     r = c.post("/api/generate", json={"session": a["session"], "template": str(world["template"]),
                                       "name": "Web test", "beard": True, "eye": "#336699",
                                       "refine": True}).json()
-    for _ in range(300):
+    import time
+    for _ in range(900):            # fine-tuning now runs up to 600 tries
         j = c.get(f"/api/jobs/{r['job']}").json()
         if j["state"] != "running":
             break
-        import time; time.sleep(0.2)
+        time.sleep(0.5)
     assert j["state"] == "done", j["log"][-5:]
     res = j["result"]
     assert res["file"].endswith(".chf") and res["groups"] and res["preview"]
