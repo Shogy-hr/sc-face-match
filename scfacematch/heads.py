@@ -110,11 +110,23 @@ ALWAYS_SKIP = re.compile(r"pcg_ball|teeth|tongue|eyedetail|occlusion|shadow|tear
 
 
 def main_head(meshes: list[GlbMesh], dna_names: list[str]) -> GlbMesh:
-    """The face/head skin: the DNA mesh with the most vertices that is not hair."""
-    dna = [m for m in meshes if m.name in dna_names and not ALWAYS_SKIP.search(m.name)]
-    if not dna:
-        dna = [m for m in meshes if m.name in dna_names]
-    return max(dna, key=lambda m: len(m.vertices))
+    """The face/head skin mesh.
+
+    Prefer a DNA mesh named like "..._head" (e.g. protos_human_male_face_t1_pu_head);
+    otherwise the physically largest one that is not hair, lashes, eyes etc.
+    Vertex count is no guide: lash cards have more vertices than the head.
+    """
+    def size(m):
+        return float(np.linalg.norm(np.ptp(m.vertices, axis=0)))
+
+    dna = [m for m in meshes if m.name in dna_names]
+    ok = [m for m in dna if not ALWAYS_SKIP.search(m.name)
+          and not re.search(r"lash|eye", m.name, re.I)]
+    named = [m for m in ok if re.search(r"(^|_)head($|_|#)", m.name, re.I)]
+    for group in (named, ok, dna):
+        if group:
+            return max(group, key=size)
+    raise RuntimeError("Nema DNA mesheva")
 
 
 def head_parts(meshes: list[GlbMesh], dna_names: list[str], exclude: str):

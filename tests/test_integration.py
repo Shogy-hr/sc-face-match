@@ -109,11 +109,15 @@ def test_head_parts_with_star_citizen_mesh_names(world):
         "protos_human_male_face_t1_pu_teeth|teeth": eye_r,
         "m_brows_003_e4eb06|m_brows_003": eye_l,
     }
-    meshes = [GlbMesh(n, m.vertices, m.faces) for n, m in names.items()] + [big]
-    dna = [m.name for m in meshes if "eye" not in m.name and "brows" not in m.name]
+    # lash cards: tiny but with more vertices than the head
+    lv = np.repeat(eye_l.vertices * 0.2 + eye_l.vertices.mean(0) * 0.8, 40, axis=0)
+    lashes = GlbMesh("m_lashes_2", lv, np.arange(len(lv) - len(lv) % 3).reshape(-1, 3))
+    meshes = [GlbMesh(n, m.vertices, m.faces) for n, m in names.items()] + [big, lashes]
+    dna = [m.name for m in meshes]  # in real exports nearly everything follows the DNA
     parts, dv = head_parts(meshes, dna, "")
-    drawn = {p.name.split("|")[1]: p.kind for p in parts}
+    drawn = {p.name.split("|")[-1]: p.kind for p in parts}
     assert drawn == {"protos_human_male_face_t1_pu_head": "skin",
                      "protos_human_male_face_t1_pu_eyes": "eye",
-                     "protos_human_male_face_t1_pu_eyes_1": "eye"}, drawn
+                     "protos_human_male_face_t1_pu_eyes_1": "eye",
+                     "m_lashes_2": "dark"}, drawn
     assert dv is head.vertices
