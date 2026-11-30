@@ -54,7 +54,7 @@ def _fit(mode, lms, lib, part_names):
         res, yaws = fit_views(p2, bank, lib.head_ids, part_names)
         ev = Evaluator(_MODEL["m"], lib, p2, yaws, _MODEL["lm"])
         res.parts, _, _ = refine(ev, res.parts, candidates_for(lib, p2, yaws, res.parts),
-                                 max_evals=80, log=lambda *_: None)
+                                 max_evals=300, log=lambda *_: None)
         return res
     from . import geometry as g
     from .fit import fit

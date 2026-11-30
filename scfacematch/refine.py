@@ -90,46 +90,56 @@ def _mix(cur: dict, head: int, alpha: float) -> dict:
     return {h: x / s for h, x in w.items() if x / s > 0.02}
 
 
-def refine(ev: Evaluator, weights: dict, candidates: dict, max_evals=140, symmetric=False,
+def refine(ev: Evaluator, weights: dict, candidates: dict, max_evals=600, symmetric=False,
            progress=None, log=print):
-    """weights: {part: {head: w}}; candidates: {part: [head ids to try]}."""
+    """Greedy search, coarse to fine.
+
+    For each face part try moving its weights towards every candidate head and
+    keep the best improvement; repeat a step size until nothing improves, then
+    use a smaller step (35% -> 15% -> 6%). Measured on real heads and photos:
+    140 tries gave 71.7 -> 600 tries 73-75, beyond that gains flatten out.
+    """
     pairs = {a: b for a, b in g.MIRROR_PAIRS}
     pairs.update({b: a for a, b in g.MIRROR_PAIRS})
     best = {p: dict(w) for p, w in weights.items()}
     best_err = start = ev.error(best)
     t0 = time.time()
     parts = [p for p in best if p in g.REGIONS]
-    for alpha in (0.35, 0.15):
-        improved = False
-        for p in parts:
-            if symmetric and p in pairs and parts.index(pairs[p]) < parts.index(p):
-                continue
-            trial_best = None
-            for h in candidates.get(p, []):
-                if ev.count >= max_evals:
-                    break
-                trial = {q: dict(w) for q, w in best.items()}
-                trial[p] = _mix(best[p], h, alpha)
-                if symmetric and p in pairs and pairs[p] in trial:
-                    trial[pairs[p]] = dict(trial[p])
-                e = ev.error(trial)
-                if e < best_err - 1e-5 and (trial_best is None or e < trial_best[0]):
-                    trial_best = (e, trial)
-                if progress:
-                    progress(ev.count, max_evals, best_err / start)
-            if trial_best:
-                best_err, best = trial_best
-                improved = True
-            if ev.count >= max_evals:
+    for alpha in (0.35, 0.15, 0.06):
+        while ev.count < max_evals:
+            improved = False
+            for p in parts:
+                if symmetric and p in pairs and parts.index(pairs[p]) < parts.index(p):
+                    continue
+                trial_best = None
+                heads = list(dict.fromkeys(candidates.get(p, []) + list(best[p])))
+                for h in heads:
+                    if best[p].get(h, 0) >= 0.95 or ev.count >= max_evals:
+                        continue
+                    trial = {q: dict(w) for q, w in best.items()}
+                    trial[p] = _mix(best[p], h, alpha)
+                    if symmetric and p in pairs and pairs[p] in trial:
+                        trial[pairs[p]] = dict(trial[p])
+                    e = ev.error(trial)
+                    if e < best_err - 1e-6 and (trial_best is None or e < trial_best[0]):
+                        trial_best = (e, trial)
+                    if progress:
+                        progress(ev.count, max_evals, best_err / start)
+                if trial_best:
+                    best_err, best = trial_best
+                    improved = True
+            if not improved:
                 break
-        if ev.count >= max_evals or not improved:
+        if ev.count >= max_evals:
             break
+    if getattr(ev, "profile", None) is not None:
+        ev.profile.pose = ev.pose0
     log(f"Fino podešavanje: {ev.count} pokušaja, razlika smanjena za "
         f"{100 * (1 - best_err / start):.0f}% ({time.time() - t0:.0f} s)")
     return best, start, best_err
 
 
-def candidates_for(lib, photos2d, yaws, weights, n_global=5, n_region=4):
+def candidates_for(lib, photos2d, yaws, weights, n_global=10, n_region=8):
     """Heads worth trying per part: best overall and best for that region."""
     from .views import AngleBank
     bank = AngleBank(lib.views, lib.view_yaws)

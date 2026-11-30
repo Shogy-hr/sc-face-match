@@ -366,7 +366,7 @@ td:first-child { color: var(--dim); width: 38%; }
             </div>
             <div class="field">
               <span class="lbl">Fino podešavanje</span>
-              <span class="help">Alat isprobava stotinjak varijanti lica, svaku složi kao 3D glavu i usporedi s tvojim slikama i profilom, pa zadrži najsličniju. Traje 3-5 minuta (prvi put za spol još par minuta).</span>
+              <span class="help">Alat isprobava do 600 varijanti lica, svaku složi kao 3D glavu i usporedi s tvojim slikama i profilom, pa zadrži najsličniju. Traje 3-8 minuta (prvi put za spol još par minuta).</span>
               <label class="check"><input type="checkbox" id="refine" checked> Uključi (preporučeno za najveću sličnost)</label>
             </div>
             <div class="field">
@@ -568,7 +568,7 @@ async function refresh() {
     const lib = L[sx], n = st.templates.filter(t => t.gender === sx).length;
     $(`[data-note="${sx}"]`).textContent =
       !n ? (sx === "M" ? "Prvo u igri napravi i izvezi muškog lika." : "Prvo u igri napravi i izvezi ženskog lika.")
-      : lib.ready ? (lib.angles ? "Spremno." : "Spremno. Kod prvog lika alat će nadograditi glave (par minuta).")
+      : lib.ready ? (lib.angles ? "Spremno." : "Spremno. Kod prvog lika alat će još jednom pripremiti glave (par minuta).")
       : "Prvi put: alat će pripremiti glave iz igre (oko 10 minuta).";
   }
 }
@@ -716,9 +716,13 @@ $("#generate").onclick = async () => {
       $("#work-log").textContent = j.log.join("\n"); $("#work-log").scrollTop = 1e9;
       const p = j.progress || {};
       if (p.stage === "library" || p.stage === "upgrade") {
-        $("#work-title").textContent = p.stage === "upgrade" ? "Nadograđujem pripremljene glave" : "Pripremam glave iz igre";
-        $("#work-text").textContent = (p.stage === "upgrade" ? "Samo jednom, nakon ažuriranja alata." : "Samo prvi put za ovaj spol.") + ` Glava ${p.done} od oko ${p.total}.`;
-        $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%";
+        $("#work-title").textContent = "Pripremam glave za usporedbu";
+        $("#work-text").textContent = (p.stage === "upgrade"
+            ? "Samo jednom nakon ažuriranja alata. Svaku glavu iz igre snimam iz 9 kutova i sa strane."
+            : "Samo prvi put za ovaj spol. Izvozim glave iz igre i snimam svaku iz 9 kutova i sa strane.")
+          + (p.total ? ` Glava ${p.done} od ${p.total}.` : ` Glava ${p.done}.`);
+        if (p.total) { $("#work-bar").className = "bar"; $("#work-bar i").style.width = Math.min(100, 100 * p.done / p.total) + "%"; }
+        else $("#work-bar").className = "bar indef";
       } else if (p.stage === "blendmodel") {
         $("#work-title").textContent = "Učim kako igra miješa dijelove lica";
         $("#work-text").textContent = `Samo jednom za ovaj spol. Korak ${p.done} od ${p.total}.`;

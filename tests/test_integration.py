@@ -203,7 +203,7 @@ def test_web_generate_upgrades_old_library(world, monkeypatch, tmp_path):
             break
         time.sleep(0.2)
     assert j["state"] == "done", j["log"][-5:]
-    assert any("nadograđujem" in line for line in j["log"])
+    assert any("pripremam ih ponovno" in line for line in j["log"])
     assert j["result"]["score"] is not None
     assert H.Library.load(lp).views is not None
 

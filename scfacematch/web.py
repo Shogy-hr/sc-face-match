@@ -373,23 +373,27 @@ def _generate_job(job, log, req: GenerateReq):
         raise RuntimeError("Ne mogu pročitati odabrani lik.")
     lp = library_file(gender)
     outdated = False
+    known = None                     # number of heads, if a library existed
     if lp.exists():
         try:
             _l = Library.load(lp)
+            known = len(_l.head_ids)
             outdated = (_l.views is None or _l.profiles is None
                         or not _l.meta.get("profile_frame"))
         except Exception:
             outdated = True
     if not lp.exists() or outdated:
         if outdated:
-            log("Glave su pripremljene starijom verzijom - nadograđujem ih (jednom, par minuta) ...")
+            log("Glave su pripremljene starijom verzijom - pripremam ih ponovno za usporedbu "
+                "(jednom, par minuta) ...")
         else:
             log("Prvi put za ovaj spol: pripremam glave iz igre (nekoliko minuta) ...")
         stage = "upgrade" if outdated else "library"
-        job["progress"] = {"done": 0, "total": 61, "stage": stage}
+        job["progress"] = {"done": 0, "total": known, "stage": stage}
 
         def prog(h):
-            job["progress"] = {"done": h + 1, "total": max(61, h + 1), "stage": stage}
+            job["progress"] = {"done": h + 1, "total": max(known, h + 1) if known else None,
+                               "stage": stage}
         if not starbreaker.find_exe():
             starbreaker.download_latest(log=log)
         lp = build_library(Path(req.template), log=log, progress=prog)
@@ -416,7 +420,7 @@ def _generate_job(job, log, req: GenerateReq):
     res = match([sess["photos"][k] for k in order], Path(req.template), lib, name=req.name,
                 regularization=req.smooth, symmetric=req.symmetric, swap_lr=req.swap_lr,
                 mode="views", beard=req.beard, eye_color=eye_opt, blend_model=model,
-                refine_evals=140 if model else 0, progress=refine_prog, log=log,
+                refine_evals=600 if model else 0, progress=refine_prog, log=log,
                 profile_image=sess.get("profile"))
     fit = res.fit
     preview = []
